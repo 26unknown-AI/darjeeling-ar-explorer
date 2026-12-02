@@ -1,11 +1,50 @@
 import React from 'react';
-import { Coins, Compass, Sparkles, Trophy, Zap } from 'lucide-react';
+import { Coins, Sparkles, Trophy, Zap } from 'lucide-react';
 import { PlayerState } from '../types/game';
 
 interface HUDTopBarProps {
   player: PlayerState;
   onOpenAccountHub: () => void;
 }
+
+interface ResourceCylinderProps {
+  label: string;
+  value: number;
+  cap: number;
+  color: string;
+  trackColor: string;
+  icon: React.ReactNode;
+}
+
+const ResourceCylinder: React.FC<ResourceCylinderProps> = ({
+  label,
+  value,
+  cap,
+  color,
+  trackColor,
+  icon,
+}) => (
+  <div
+    aria-label={`${label}: ${value.toLocaleString()}, storage cap ${cap.toLocaleString()}`}
+    className="relative flex h-9 w-[86px] items-center rounded-full border-2 border-stone-300 bg-white p-[3px] shadow-inner sm:h-10 sm:w-32 sm:p-1"
+  >
+    <span className="absolute left-0.5 top-1/2 z-10 h-5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[1px_0_2px_rgba(15,23,42,0.28)] sm:h-6" />
+    <span className="absolute right-0.5 top-1/2 z-10 h-5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[-1px_0_2px_rgba(15,23,42,0.28)] sm:h-6" />
+    <div className="relative h-full w-full overflow-hidden rounded-full bg-stone-100">
+      <div
+        className={`absolute inset-y-0 left-0 rounded-full ${color} ${trackColor} transition-[width] duration-700 ease-out`}
+        style={{ width: `${Math.min(100, Math.max(0, (value / cap) * 100))}%` }}
+      />
+      <div className="relative z-10 flex h-full items-center justify-between gap-0.5 px-2 text-[9px] font-bold text-slate-800 sm:px-2.5 sm:text-[10px]">
+        <span className="flex items-center gap-0.5">
+          {icon}
+          <span>{label}</span>
+        </span>
+        <span className="truncate">{value.toLocaleString()}</span>
+      </div>
+    </div>
+  </div>
+);
 
 export const HUDTopBar: React.FC<HUDTopBarProps> = ({
   player,
@@ -18,51 +57,56 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
     : 0;
 
   return (
-    <header className="absolute top-0 left-0 right-0 z-30 p-3 sm:p-4 flex items-center justify-between gap-2 pointer-events-none">
-      {/* Top-Left: Account, Rankings & History */}
+    <header className="pointer-events-none absolute left-0 right-0 top-0 z-30 flex items-center justify-between gap-1.5 p-2 sm:gap-2 sm:p-4">
       <button
+        type="button"
         onClick={onOpenAccountHub}
-        className="pointer-events-auto hud-glass rounded-full pl-2 pr-3 py-1.5 flex items-center gap-2 hover:bg-slate-800/80 transition shadow-lg"
+        className="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border border-stone-200 bg-[#FAF7F2]/95 py-1 pl-1.5 pr-2.5 shadow-lg backdrop-blur-md transition hover:bg-white sm:gap-2 sm:pl-2 sm:pr-3"
       >
         <div
-          className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold text-slate-950"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-slate-800 sm:h-8 sm:w-8 sm:text-xs"
           style={{ backgroundColor: player.avatarColor }}
         >
           {player.name.slice(0, 2).toUpperCase()}
         </div>
-        <div className="flex flex-col text-left leading-tight">
-          <span className="text-xs font-semibold text-white">{player.name}</span>
-          <span className="text-[10px] text-slate-300 flex items-center gap-1">
-            <Trophy className="w-2.5 h-2.5 text-amber-400" />
-            Account &amp; History
+        <div className="flex min-w-0 flex-col text-left leading-tight">
+          <span className="max-w-[72px] truncate text-[11px] font-semibold text-slate-800 sm:max-w-none sm:text-xs">
+            {player.name}
+          </span>
+          <span className="flex items-center gap-1 text-[9px] text-slate-500 sm:text-[10px]">
+            <Trophy className="h-2.5 w-2.5 text-amber-600" />
+            Account
           </span>
         </div>
       </button>
 
-      {/* Top-Center: App Brand */}
-      <div className="hidden md:flex hud-glass rounded-full px-3.5 py-1.5 text-xs font-bold text-amber-300 tracking-wide">
+      <div className="pointer-events-none hidden rounded-full border border-stone-200 bg-[#FAF7F2]/90 px-3.5 py-1.5 text-xs font-bold tracking-wide text-slate-700 shadow backdrop-blur-md md:flex">
         Ghoom &amp; Beyond: Darjeeling AR
       </div>
 
-      {/* Top-Right: EXP, Coins & Boost */}
-      <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+      <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-2">
         {boostActive && (
-          <div className="hud-glass rounded-full px-2.5 py-1.5 flex items-center gap-1 text-orange-400 text-xs font-bold animate-pulse">
-            <Zap className="w-3.5 h-3.5" />
-            <span>Boost {boostSecs}s</span>
+          <div className="flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-1.5 text-[10px] font-bold text-orange-800 shadow sm:px-2.5 sm:text-xs">
+            <Zap className="h-3.5 w-3.5" />
+            <span>{boostSecs}s</span>
           </div>
         )}
-        <div className="hud-glass rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-sky-300">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{player.exp}</span>
-        </div>
-        <div className="hud-glass rounded-full px-2.5 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-          <Coins className="w-3.5 h-3.5" />
-          <span>{player.coins}</span>
-        </div>
-        <div className="hidden sm:flex hud-glass rounded-full p-1.5 text-slate-300">
-          <Compass className="w-4 h-4" />
-        </div>
+        <ResourceCylinder
+          label="EXP"
+          value={player.exp}
+          cap={1000}
+          color="bg-sky-300"
+          trackColor="bg-gradient-to-r from-sky-200 to-sky-400"
+          icon={<Sparkles className="h-3 w-3 shrink-0 text-sky-800" />}
+        />
+        <ResourceCylinder
+          label="Coins"
+          value={player.coins}
+          cap={500}
+          color="bg-amber-300"
+          trackColor="bg-gradient-to-r from-amber-200 to-amber-400"
+          icon={<Coins className="h-3 w-3 shrink-0 text-amber-800" />}
+        />
       </div>
     </header>
   );

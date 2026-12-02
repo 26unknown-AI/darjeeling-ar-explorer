@@ -607,6 +607,8 @@ const SCROLL_JOURNAL_SITE_IDS = [
   'happy-valley-tea',
 ];
 
+export const SCROLL_JOURNAL_PAGE_COUNT = 5;
+
 export const SCROLL_JOURNAL_SITES = SCROLL_JOURNAL_SITE_IDS.map((siteId) => {
   const site = DARJEELING_SITES.find((candidate) => candidate.id === siteId);
   if (!site) {

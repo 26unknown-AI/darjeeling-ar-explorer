@@ -9,8 +9,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ReadAloudButton } from './ReadAloudButton';
 import {
   SCROLL_JOURNAL_DOCUMENTS,
+  SCROLL_JOURNAL_PAGE_COUNT,
   SCROLL_JOURNAL_SITES,
 } from '../data/darjeelingSites';
 import { DarjeelingSite } from '../types/game';
@@ -26,8 +28,6 @@ declare global {
 
 export const PAGE_UNLOCK_COINS = 25;
 export const PAGE_UNLOCK_EXP = 50;
-
-const PAGE_COUNT = 5;
 
 const compareImagePaths = (pathA: string, pathB: string) =>
   pathA.localeCompare(pathB, undefined, { sensitivity: 'base' });
@@ -142,7 +142,8 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
     (sum, site) =>
       sum +
       (unlockedPagesBySite[site.id] ?? []).filter(
-        (pageNumber) => pageNumber >= 1 && pageNumber <= PAGE_COUNT
+      (pageNumber) =>
+        pageNumber >= 1 && pageNumber <= SCROLL_JOURNAL_PAGE_COUNT
       ).length,
     0
   );
@@ -159,9 +160,27 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
     : false;
   const selectedSiteUnlockedCount = selectedSite
     ? (unlockedPagesBySite[selectedSite.id] ?? []).filter(
-        (pageNumber) => pageNumber >= 1 && pageNumber <= PAGE_COUNT
+        (pageNumber) =>
+          pageNumber >= 1 && pageNumber <= SCROLL_JOURNAL_PAGE_COUNT
       ).length
     : 0;
+  const pageSpeechText =
+    selectedSite && selectedPage
+      ? selectedPageUnlocked
+        ? [
+            selectedSite.name,
+            selectedPage.title,
+            ...selectedPage.upperParagraphs,
+            ...selectedPage.lowerParagraphs,
+            ...(selectedPage.milestones ?? []).map(
+              (milestone) => `${milestone.year}. ${milestone.event}`
+            ),
+            ...(selectedPage.references ?? []).map(
+              (reference) => reference.label
+            ),
+          ].join(' ')
+        : `${selectedSite.name}. ${selectedSite.history}. This journal page is locked.`
+      : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
@@ -186,8 +205,8 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
               </h2>
               <p className="text-xs text-slate-500">
                 {selectedSite
-                  ? `${selectedSiteUnlockedCount} of ${PAGE_COUNT} pages unlocked`
-                  : `${totalUnlocked} of ${SCROLL_JOURNAL_SITES.length * PAGE_COUNT} archival pages unlocked`}
+                  ? `${selectedSiteUnlockedCount} of ${SCROLL_JOURNAL_PAGE_COUNT} pages unlocked`
+                  : `${totalUnlocked} of ${SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT} archival pages unlocked`}
               </p>
             </div>
           </div>
@@ -209,7 +228,8 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                   unlockedPagesBySite[site.id] ?? []
                 ).filter(
                   (pageNumber) =>
-                    pageNumber >= 1 && pageNumber <= PAGE_COUNT
+                    pageNumber >= 1 &&
+                    pageNumber <= SCROLL_JOURNAL_PAGE_COUNT
                 ).length;
 
                 return (
@@ -233,7 +253,7 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                           <span>{site.name}</span>
                         </h3>
                         <span className="shrink-0 text-xs font-medium text-slate-500">
-                          {unlockedCount}/{PAGE_COUNT}
+                          {unlockedCount}/{SCROLL_JOURNAL_PAGE_COUNT}
                         </span>
                       </div>
                       <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
@@ -267,7 +287,7 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                       </p>
                     </div>
                     <span className="shrink-0 rounded border border-stone-300 px-2 py-1 text-xs font-semibold text-slate-600">
-                      Page {selectedPageNumber} of {PAGE_COUNT}
+                      Page {selectedPageNumber} of {SCROLL_JOURNAL_PAGE_COUNT}
                     </span>
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
@@ -290,6 +310,13 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                       </dd>
                     </div>
                   </dl>
+                  <div className="mt-4">
+                    <ReadAloudButton
+                      key={`${selectedSite.id}-${selectedPageNumber}`}
+                      text={pageSpeechText}
+                      label="Read page aloud"
+                    />
+                  </div>
                 </div>
 
                 {selectedPageUnlocked ? (
@@ -453,7 +480,9 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                       aria-label="Documentation pages"
                       className="flex items-center gap-1.5"
                     >
-                      {Array.from({ length: PAGE_COUNT }, (_, index) => {
+                      {Array.from(
+                        { length: SCROLL_JOURNAL_PAGE_COUNT },
+                        (_, index) => {
                         const pageNumber = index + 1;
                         const unlocked = (
                           unlockedPagesBySite[selectedSite.id] ?? []
@@ -483,14 +512,20 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
                             {pageNumber}
                           </button>
                         );
-                      })}
+                        }
+                      )}
                     </nav>
                     <button
                       type="button"
-                      disabled={selectedPageNumber === PAGE_COUNT}
+                      disabled={
+                        selectedPageNumber === SCROLL_JOURNAL_PAGE_COUNT
+                      }
                       onClick={() =>
                         setSelectedPageNumber((pageNumber) =>
-                          Math.min(PAGE_COUNT, pageNumber + 1)
+                          Math.min(
+                            SCROLL_JOURNAL_PAGE_COUNT,
+                            pageNumber + 1
+                          )
                         )
                       }
                       className="inline-flex items-center gap-1 rounded-md border border-stone-300 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40"

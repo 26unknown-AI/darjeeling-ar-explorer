@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import {
   AlertTriangle,
   CameraOff,
-  Coffee,
   Footprints,
   MapPin,
   Radar,
@@ -32,7 +31,8 @@ interface ARViewportProps {
     analysis: SceneAnalysis | null
   ) => void;
   onOpenScanner: (target: NearbyTarget) => void;
-  onOpenTeaMood: (coords: { lat: number | null; lng: number | null }) => void;
+  onGpsCoordsChange: (coords: { lat: number | null; lng: number | null }) => void;
+  boostActive: boolean;
 }
 
 interface ProjectedSprite {
@@ -50,6 +50,7 @@ interface RadialBurst {
   x: number;
   y: number;
   color: string;
+  reward: string;
 }
 
 const ASSET_IMAGES: Record<CollectibleKind, string> = {
@@ -103,9 +104,18 @@ const KIND_STYLES: Record<
   },
 };
 
-const MAGNETIC_PULL_DISTANCE = 2.8;
-const AUTO_CLAIM_DISTANCE = 1.5;
+const MAGNETIC_PULL_DISTANCE = 3.8;
+const AUTO_CLAIM_DISTANCE = 1.7;
 const WALK_SPEED_MPS = 3.2;
+
+const BASE_REWARDS: Record<CollectibleKind, { exp: number; coins: number }> = {
+  coin: { exp: 5, coins: 10 },
+  exp: { exp: 25, coins: 5 },
+  boost: { exp: 15, coins: 10 },
+  puzzle: { exp: 20, coins: 10 },
+  cube: { exp: 15, coins: 10 },
+  scroll: { exp: 45, coins: 15 },
+};
 
 let sharedAudioCtx: AudioContext | null = null;
 
@@ -162,7 +172,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   onCollect,
   onRequestRespawn,
   onOpenScanner,
-  onOpenTeaMood,
+  onGpsCoordsChange,
+  boostActive,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +182,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const claimedIdsRef = useRef<Set<string>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
+  const boostActiveRef = useRef(boostActive);
   const keysRef = useRef<Set<string>>(new Set());
   const motionRef = useRef<MotionController>(new MotionController());
   const analyzerRef = useRef<SceneAnalyzer>(new SceneAnalyzer());
@@ -189,6 +201,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     lng: number | null;
   }>({ lat: null, lng: null });
   const [simId, setSimId] = useState<string>('');
+  boostActiveRef.current = boostActive;
+
+  useEffect(() => {
+    onGpsCoordsChange(gpsCoords);
+  }, [gpsCoords, onGpsCoordsChange]);
 
   useEffect(() => {
     collectiblesRef.current = collectibles;
@@ -286,13 +303,21 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
   const triggerBurstAt = (x: number, y: number, kind: CollectibleKind) => {
     const burstId = `burst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const multiplier = boostActiveRef.current ? 2 : 1;
+    const reward = BASE_REWARDS[kind];
     setBursts((prev) => [
       ...prev,
-      { id: burstId, x, y, color: KIND_STYLES[kind].hex },
+      {
+        id: burstId,
+        x,
+        y,
+        color: KIND_STYLES[kind].hex,
+        reward: `+${reward.exp * multiplier} EXP · +${reward.coins * multiplier} Coins`,
+      },
     ]);
     window.setTimeout(() => {
       setBursts((prev) => prev.filter((b) => b.id !== burstId));
-    }, 650);
+    }, 900);
   };
 
   const redeemItem = (
@@ -402,7 +427,10 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
         // Only render if in front of camera (z < 1)
         if (projVec.z < 1 && rawX >= -60 && rawX <= w + 60) {
-          const sizePx = Math.max(68, Math.min(108, Math.round(280 / Math.max(1.8, d))));
+          const sizePx = Math.max(
+            112,
+            Math.min(176, Math.round(440 / Math.max(2.2, d)))
+          );
           nextSprites.push({
             id,
             kind: item.kind,
@@ -557,48 +585,48 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 height: sp.sizePx,
                 transform: 'translate(-50%, -50%)',
               }}
-              className={`absolute z-10 rounded-2xl border-2 ${style.ring} ${style.glow} bg-slate-950/75 p-1.5 flex flex-col items-center justify-center transition-transform hover:scale-110 active:scale-90 ${
+              className={`absolute z-10 flex flex-col items-center justify-center rounded-[1.4rem] border-4 border-white bg-white p-2 shadow-xl ring-2 ring-slate-400/50 transition-transform hover:scale-110 active:scale-90 ${style.glow} ${
                 sp.isPulling ? 'animate-pulse scale-110' : ''
               }`}
             >
               <img
                 src={ASSET_IMAGES[sp.kind]}
                 alt={style.label}
-                className="w-full h-full object-cover rounded-xl pointer-events-none"
+                className="pointer-events-none h-full w-full rounded-xl bg-white object-contain p-1.5"
               />
-              <span className="absolute -bottom-2.5 px-2 py-0.5 rounded-full bg-slate-950/90 border border-slate-700 text-[10px] font-bold text-white whitespace-nowrap shadow">
+              <span
+                className={`absolute -bottom-3 rounded-full border ${style.ring} bg-white px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-md whitespace-nowrap`}
+              >
                 {style.label} • {sp.distanceM.toFixed(1)}m
               </span>
             </button>
           );
         })}
 
-        {/* Radial Burst Effects on Redemption */}
+        {/* Reward burst on proximity or tap collection */}
         {bursts.map((b) => (
           <div
             key={b.id}
             style={{
               left: b.x,
               top: b.y,
-              borderColor: b.color,
               transform: 'translate(-50%, -50%)',
             }}
-            className="absolute z-20 w-24 h-24 rounded-full border-4 animate-ping pointer-events-none"
-          />
+            className="pointer-events-none absolute z-20"
+          >
+            <div
+              style={{ borderColor: b.color, boxShadow: `0 0 30px ${b.color}` }}
+              className="h-24 w-24 animate-ping rounded-full border-4"
+            />
+            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/80 bg-slate-950/90 px-3 py-1.5 text-xs font-extrabold text-white shadow-xl animate-bounce">
+              {b.reward}
+            </span>
+          </div>
         ))}
       </div>
 
-      {/* Top-Left Controls: Tea Mood + Desktop GPS Simulator */}
+      {/* Desktop GPS Simulator */}
       <div className="absolute top-16 left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => onOpenTeaMood(gpsCoords)}
-          className="hud-glass rounded-full px-3 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 transition shadow-lg"
-        >
-          <Coffee className="w-3.5 h-3.5" />
-          <span>Tea Mood</span>
-        </button>
-
         <div className="hud-glass rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-slate-200">
           <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <select
@@ -653,7 +681,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       )}
 
       {/* Bottom-Left: GPS-Gated Landmark / Station Scanner */}
-      <div className="absolute bottom-24 left-4 sm:bottom-5 sm:left-5 z-30">
+      <div className="absolute bottom-32 left-4 sm:bottom-5 sm:left-5 z-30">
         {nearbyTarget ? (
           <button
             type="button"
@@ -682,7 +710,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         type="button"
         onClick={() => motionRef.current.stepForward(2)}
         title="Walk 2 meters forward (or use WASD / Arrow keys)"
-        className="absolute bottom-24 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
+        className="absolute bottom-32 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
       >
         <Footprints className="w-4 h-4" />
         <span>Step Forward (+2m)</span>

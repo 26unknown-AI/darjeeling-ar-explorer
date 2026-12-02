@@ -103,20 +103,20 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="hud-glass rounded-3xl max-w-lg w-full p-5 text-slate-100 shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
+      <div className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-stone-200 bg-[#FAF7F2] p-4 text-slate-800 shadow-2xl sm:p-5">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-slate-800">
               Vintage Darjeeling Blind Puzzles
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-500">
               9 archival plates • Blind 3×3 grid with Place &amp; Swap controls
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-800 text-slate-300"
+            className="rounded-full p-1.5 text-slate-600 hover:bg-stone-200"
           >
             <X className="w-5 h-5" />
           </button>
@@ -140,10 +140,10 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                 }}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold shrink-0 border transition ${
                   vp.id === puzzleMeta.id
-                    ? 'bg-purple-500 text-white border-purple-300'
+                    ? 'bg-violet-700 text-white border-violet-500'
                     : solved
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-purple-400'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                    : 'bg-white text-slate-700 border-stone-300 hover:border-violet-400'
                 }`}
               >
                 #{idx + 1} ({count}/9)
@@ -153,34 +153,34 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         </div>
 
         <div className="flex items-center justify-between mb-2">
-          <div className="text-xs font-bold text-amber-300">
+          <div className="text-xs font-bold text-amber-800">
             {puzzleMeta.title} ({puzzleMeta.year})
           </div>
-          <div className="text-[11px] text-slate-400">
+          <div className="text-[11px] text-slate-500">
             {progress.collectedPieces.length}/9 Pieces Found
           </div>
         </div>
 
         {/* Blind 3x3 Board OR Revealed Vintage Image on Completion */}
         {isSolved ? (
-          <div className="rounded-2xl overflow-hidden border border-emerald-400/50 bg-slate-900/90 mb-3">
+          <div className="mb-3 overflow-hidden rounded-2xl border border-emerald-300 bg-white">
             <img
               src={puzzleMeta.imageUrl}
               alt={puzzleMeta.title}
               className="w-full h-48 object-cover"
             />
             <div className="p-3.5 space-y-1.5">
-              <div className="flex items-center gap-1.5 text-emerald-300 text-sm font-bold">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 Vintage Plate Restored! (+150 EXP &amp; +50 Coins)
               </div>
-              <p className="text-xs text-slate-200 leading-relaxed">
+              <p className="text-xs leading-relaxed text-slate-700">
                 {puzzleMeta.caption}
               </p>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2 bg-slate-900/90 p-3 rounded-2xl border border-slate-700/60 mb-3">
+          <div className="mb-3 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-white p-3">
             {progress.boardSlots.map((pieceIdx, slotIdx) => {
               const isCorrect = pieceIdx === slotIdx;
               const isSlotSelected = selectedSlot === slotIdx;
@@ -191,16 +191,16 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                   onClick={() => handleSlotClick(slotIdx)}
                   className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center p-1 text-center transition ${
                     isSlotSelected
-                      ? 'border-cyan-400 bg-cyan-500/20 ring-2 ring-cyan-400/50'
+                      ? 'border-cyan-500 bg-cyan-50 ring-2 ring-cyan-400/50'
                       : pieceIdx === null
-                      ? 'border-dashed border-slate-600 hover:border-purple-400 bg-slate-800/40'
+                      ? 'border-dashed border-stone-300 bg-stone-50 hover:border-violet-400'
                       : isCorrect
-                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                      : 'border-amber-400/70 bg-amber-500/15 text-amber-200'
+                      ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-400 bg-amber-50 text-amber-900'
                   }`}
                 >
                   {pieceIdx === null ? (
-                    <span className="text-xs font-mono text-slate-500">
+                    <span className="text-xs font-mono text-slate-400">
                       Slot {slotIdx + 1}
                     </span>
                   ) : (
@@ -219,8 +219,8 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
 
         {/* Swap / Return Controls */}
         {!isSolved && selectedSlot !== null && (
-          <div className="flex items-center justify-between gap-2 bg-cyan-500/10 border border-cyan-400/30 rounded-xl px-3 py-2 mb-3 text-xs">
-            <span className="text-cyan-200 flex items-center gap-1.5">
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-cyan-300 bg-cyan-50 px-3 py-2 text-xs">
+            <span className="flex items-center gap-1.5 text-cyan-900">
               <ArrowLeftRight className="w-3.5 h-3.5" />
               Tap another slot to Swap with Slot {selectedSlot + 1}
             </span>
@@ -231,7 +231,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                 setSelectedSlot(null);
                 setFeedback('Returned piece to tray.');
               }}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center gap-1 font-semibold"
+              className="flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-stone-100"
             >
               <Undo2 className="w-3 h-3" />
               Return to Tray
@@ -240,14 +240,14 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         )}
 
         {feedback && (
-          <div className="text-xs text-center text-purple-300 bg-purple-500/10 border border-purple-500/30 rounded-xl px-3 py-2 mb-3">
+          <div className="mb-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-center text-xs text-violet-800">
             {feedback}
           </div>
         )}
 
         {/* Collected Tray */}
         <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold text-slate-300">
+          <span className="text-xs font-semibold text-slate-700">
             Tray ({unplacedPieces.length} unplaced)
           </span>
           {!isSolved && (
@@ -258,7 +258,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                 setSelectedSlot(null);
                 setSelectedTrayPiece(null);
               }}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+              className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Reset Board
@@ -267,7 +267,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         </div>
 
         {unplacedPieces.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-2">
+          <p className="py-2 text-center text-xs text-slate-500">
             {progress.collectedPieces.length < 9
               ? 'Collect Puzzle Pieces in AR to unlock more fragments!'
               : 'All collected pieces are placed on the board.'}
@@ -286,8 +286,8 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
                   selectedTrayPiece === pieceIdx
-                    ? 'bg-purple-500 text-white border-purple-300 ring-2 ring-purple-300/60'
-                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:border-purple-400'
+                    ? 'bg-violet-700 text-white border-violet-500 ring-2 ring-violet-300/60'
+                    : 'bg-white text-slate-700 border-stone-300 hover:border-violet-400'
                 }`}
               >
                 #{pieceIdx + 1} {puzzleMeta.pieceLabels[pieceIdx]}

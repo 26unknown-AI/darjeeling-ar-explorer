@@ -1,4 +1,7 @@
-import { DARJEELING_SITES } from '../data/darjeelingSites';
+import {
+  DARJEELING_SITES,
+  SCROLL_JOURNAL_SITES,
+} from '../data/darjeelingSites';
 import {
   CollectibleKind,
   SceneAnalysis,
@@ -83,7 +86,12 @@ export class SpatialSpawner {
       if (!pos) continue;
 
       const siteIndex = this.sequenceIndex % DARJEELING_SITES.length;
-      const site = DARJEELING_SITES[siteIndex];
+      const journalSiteIndex =
+        this.sequenceIndex % SCROLL_JOURNAL_SITES.length;
+      const site =
+        kind === 'scroll'
+          ? SCROLL_JOURNAL_SITES[journalSiteIndex]
+          : DARJEELING_SITES[siteIndex];
 
       const item: SpawnedCollectible = {
         id: `sp-${now}-${this.sequenceIndex}`,
@@ -145,7 +153,7 @@ export class SpatialSpawner {
     for (let attempt = 0; attempt < 16; attempt++) {
       const idx = this.sequenceIndex + attempt + 1;
       const angle = idx * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4;
-      const radius = 2.4 + Math.sqrt((idx % 9) + 1) * 0.85;
+      const radius = 2 + Math.sqrt((idx % 9) + 1) * 0.45;
       const x = playerPos.x + Math.cos(angle) * radius;
       const z = playerPos.z + Math.sin(angle) * radius;
       // Keep vertical y within comfortable HUD-safe horizon (-0.45m .. +0.75m)

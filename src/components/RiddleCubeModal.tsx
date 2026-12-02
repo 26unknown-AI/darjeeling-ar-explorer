@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { HelpCircle, Sparkles, X } from 'lucide-react';
+import { ReadAloudButton } from './ReadAloudButton';
 import { DarjeelingSite } from '../types/game';
 
 interface RiddleCubeModalProps {
@@ -51,6 +52,13 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
           <p className="text-sm sm:text-base font-medium text-white leading-relaxed mb-3">
             {site.riddle}
           </p>
+
+          <div className="mb-3">
+            <ReadAloudButton
+              text={`${site.name}. ${site.history} ${site.riddle}`}
+              label="Read place description"
+            />
+          </div>
 
           <button
             type="button"

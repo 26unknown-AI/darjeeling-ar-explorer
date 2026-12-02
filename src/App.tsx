@@ -13,7 +13,11 @@ import {
   ScrollJournalModal,
 } from './components/ScrollJournalModal';
 import { TeaMoodModal } from './components/TeaMoodModal';
-import { DARJEELING_SITES } from './data/darjeelingSites';
+import {
+  DARJEELING_SITES,
+  SCROLL_JOURNAL_PAGE_COUNT,
+  SCROLL_JOURNAL_SITES,
+} from './data/darjeelingSites';
 import { VINTAGE_PUZZLES } from './data/vintagePuzzles';
 import { SpatialSpawner } from './engine/spatialSpawner';
 import {
@@ -103,9 +107,55 @@ function makeSessionRecord(
   };
 }
 
+const StartScreen: React.FC<{
+  fading: boolean;
+  onStart: () => void;
+}> = ({ fading, onStart }) => {
+  const [promptVisible, setPromptVisible] = useState(true);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setPromptVisible((visible) => !visible),
+      2200
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <button
+      type="button"
+      onClick={onStart}
+      aria-label="Start Ghoom and Beyond Darjeeling AR"
+      className={`fixed inset-0 z-[100] flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-slate-950/80 via-teal-950/75 to-slate-950/85 px-6 text-center text-white backdrop-blur-sm transition-opacity duration-500 ${
+        fading ? 'pointer-events-none opacity-0' : 'opacity-100'
+      }`}
+    >
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_55%,rgba(180,205,190,0.18),transparent_58%)]" />
+      <span className="relative text-xs font-semibold uppercase tracking-[0.3em] text-emerald-100/80 sm:text-sm">
+        Darjeeling Himalayan Expedition
+      </span>
+      <span className="relative mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-5xl">
+        Ghoom &amp; Beyond
+      </span>
+      <span
+        className={`relative mt-14 rounded-full border border-white/35 bg-white/10 px-10 py-3 text-lg font-bold tracking-[0.35em] shadow-xl backdrop-blur-md transition-opacity duration-1000 sm:text-xl ${
+          promptVisible ? 'opacity-100' : 'opacity-25'
+        }`}
+      >
+        START
+      </span>
+      <span className="relative mt-4 text-sm text-white/75">
+        Tap anywhere to begin
+      </span>
+    </button>
+  );
+};
+
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(getSavedSession);
   const [player, setPlayer] = useState<PlayerState>(loadPlayerState);
+  const [hasStarted, setHasStarted] = useState(false);
+  const [startFading, setStartFading] = useState(false);
   const [collectibles, setCollectibles] = useState<SpawnedCollectible[]>([]);
   const [activeModal, setActiveModal] = useState<
     'puzzle' | 'scrolls' | 'account' | null
@@ -117,6 +167,10 @@ export function App() {
     lat: number | null;
     lng: number | null;
   } | null>(null);
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number | null;
+    lng: number | null;
+  }>({ lat: null, lng: null });
   const [toast, setToast] = useState<string | null>(null);
 
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
@@ -137,6 +191,12 @@ export function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 2800);
   }, []);
+
+  const handleStart = () => {
+    if (startFading) return;
+    setStartFading(true);
+    window.setTimeout(() => setHasStarted(true), 500);
+  };
 
   const activePuzzle = player.puzzles[player.activePuzzleId] ?? {
     collectedPieces: [],
@@ -292,18 +352,19 @@ export function App() {
         }
         case 'scroll': {
           const site =
-            DARJEELING_SITES.find((s) => s.id === item.siteId) ??
-            DARJEELING_SITES[
-              Math.floor(Math.random() * DARJEELING_SITES.length)
+            SCROLL_JOURNAL_SITES.find((s) => s.id === item.siteId) ??
+            SCROLL_JOURNAL_SITES[
+              Math.floor(Math.random() * SCROLL_JOURNAL_SITES.length)
             ];
           const expGain = 45 * mult;
           const coinsGain = 15 * mult;
 
           setPlayer((p) => {
             const unlocked = p.unlockedPagesBySite[site.id] ?? [];
-            const lockedPages = Array.from({ length: 10 }, (_, i) => i + 1).filter(
-              (n) => !unlocked.includes(n)
-            );
+            const lockedPages = Array.from(
+              { length: SCROLL_JOURNAL_PAGE_COUNT },
+              (_, i) => i + 1
+            ).filter((n) => !unlocked.includes(n));
             const chosenPage =
               lockedPages.length > 0
                 ? lockedPages[Math.floor(Math.random() * lockedPages.length)]
@@ -329,7 +390,7 @@ export function App() {
                   expGain,
                   coinsGain,
                   chosenPage !== null
-                    ? `Unlocked ${site.name} Page ${chosenPage}/10`
+                    ? `Unlocked ${site.name} Page ${chosenPage}/${SCROLL_JOURNAL_PAGE_COUNT}`
                     : `Collected Scroll (${site.name})`
                 ),
                 ...p.playHistory.slice(0, 49),
@@ -399,8 +460,8 @@ export function App() {
   };
 
   const handleUnlockPageWithCoins = (siteId: string, pageNumber: number) => {
-    const site = DARJEELING_SITES.find((s) => s.id === siteId);
-    if (!site) return;
+    const site = SCROLL_JOURNAL_SITES.find((s) => s.id === siteId);
+    if (!site || pageNumber < 1 || pageNumber > SCROLL_JOURNAL_PAGE_COUNT) return;
     setPlayer((p) => {
       const existing = p.unlockedPagesBySite[siteId] ?? [];
       if (p.coins < PAGE_UNLOCK_COINS || existing.includes(pageNumber)) return p;
@@ -417,18 +478,20 @@ export function App() {
             1,
             0,
             0,
-            `Unlocked ${site.name} Page ${pageNumber}/10 (Coins)`
+            `Unlocked ${site.name} Page ${pageNumber}/${SCROLL_JOURNAL_PAGE_COUNT} (Coins)`
           ),
           ...p.playHistory.slice(0, 49),
         ],
       };
     });
-    showToast(`Unlocked Page ${pageNumber}/10 with ${PAGE_UNLOCK_COINS} Coins!`);
+    showToast(
+      `Unlocked Page ${pageNumber}/${SCROLL_JOURNAL_PAGE_COUNT} with ${PAGE_UNLOCK_COINS} Coins!`
+    );
   };
 
   const handleUnlockPageWithExp = (siteId: string, pageNumber: number) => {
-    const site = DARJEELING_SITES.find((s) => s.id === siteId);
-    if (!site) return;
+    const site = SCROLL_JOURNAL_SITES.find((s) => s.id === siteId);
+    if (!site || pageNumber < 1 || pageNumber > SCROLL_JOURNAL_PAGE_COUNT) return;
     setPlayer((p) => {
       const existing = p.unlockedPagesBySite[siteId] ?? [];
       if (p.exp < PAGE_UNLOCK_EXP || existing.includes(pageNumber)) return p;
@@ -445,13 +508,15 @@ export function App() {
             1,
             0,
             0,
-            `Unlocked ${site.name} Page ${pageNumber}/10 (EXP)`
+            `Unlocked ${site.name} Page ${pageNumber}/${SCROLL_JOURNAL_PAGE_COUNT} (EXP)`
           ),
           ...p.playHistory.slice(0, 49),
         ],
       };
     });
-    showToast(`Unlocked Page ${pageNumber}/10 with ${PAGE_UNLOCK_EXP} EXP!`);
+    showToast(
+      `Unlocked Page ${pageNumber}/${SCROLL_JOURNAL_PAGE_COUNT} with ${PAGE_UNLOCK_EXP} EXP!`
+    );
   };
 
   const handleSolveRiddle = (siteId: string, correct: boolean) => {
@@ -592,6 +657,10 @@ export function App() {
     });
   };
 
+  if (!hasStarted) {
+    return <StartScreen fading={startFading} onStart={handleStart} />;
+  }
+
   if (!session) {
     return (
       <AuthGateModal
@@ -608,8 +677,13 @@ export function App() {
   const completedPuzzlesCount = Object.values(player.puzzles).filter(
     (p) => p.completed
   ).length;
-  const unlockedPagesCount = Object.values(player.unlockedPagesBySite).reduce(
-    (sum, arr) => sum + arr.length,
+  const unlockedPagesCount = SCROLL_JOURNAL_SITES.reduce(
+    (sum, site) =>
+      sum +
+      (player.unlockedPagesBySite[site.id] ?? []).filter(
+        (pageNumber) =>
+          pageNumber >= 1 && pageNumber <= SCROLL_JOURNAL_PAGE_COUNT
+      ).length,
     0
   );
 
@@ -620,7 +694,10 @@ export function App() {
         onCollect={handleCollect}
         onRequestRespawn={spawnMore}
         onOpenScanner={(target) => setScannerTarget(target)}
-        onOpenTeaMood={(coords) => setTeaMoodCoords(coords)}
+        onGpsCoordsChange={setGpsCoords}
+        boostActive={
+          player.boostUntil !== null && player.boostUntil > Date.now()
+        }
       />
 
       <HUDTopBar
@@ -632,7 +709,8 @@ export function App() {
         completedPuzzlesCount={completedPuzzlesCount}
         totalPuzzles={VINTAGE_PUZZLES.length}
         unlockedPagesCount={unlockedPagesCount}
-        totalPages={DARJEELING_SITES.length * 10}
+        totalPages={SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT}
+        onOpenTeaMood={() => setTeaMoodCoords(gpsCoords)}
         onOpenPuzzle={() => setActiveModal('puzzle')}
         onOpenScrolls={() => setActiveModal('scrolls')}
       />
@@ -702,6 +780,7 @@ export function App() {
       {teaMoodCoords && (
         <TeaMoodModal
           coords={teaMoodCoords}
+          username={player.name}
           onClose={() => setTeaMoodCoords(null)}
         />
       )}

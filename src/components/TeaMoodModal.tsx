@@ -1,63 +1,137 @@
-import React, { useEffect, useState } from 'react';
-import { CloudFog, CloudRain, Coffee, Sun, Thermometer, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CloudFog,
+  CloudRain,
+  Coffee,
+  Leaf,
+  Mountain,
+  Sparkles,
+  Sprout,
+  Sun,
+  Thermometer,
+  X,
+} from 'lucide-react';
+import { ReadAloudButton } from './ReadAloudButton';
 
 export type WeatherMoodKey = 'sunny' | 'misty' | 'rainy' | 'warm';
 
 interface TeaMoodModalProps {
   coords: { lat: number | null; lng: number | null };
+  username: string;
   onClose: () => void;
 }
 
-interface TeaRecommendation {
-  label: string;
-  weatherSummary: string;
-  primaryTea: string;
-  secondaryTea: string;
-  notes: string;
-  brewTip: string;
+type TeaId =
+  | 'first-flush'
+  | 'second-flush'
+  | 'monsoon'
+  | 'autumn'
+  | 'white'
+  | 'oolong';
+
+interface TeaCardData {
+  id: TeaId;
+  name: string;
+  harvest: string;
+  description: string;
+  tastingNote: string;
+  thumbnail: string;
+  icon: React.ReactNode;
 }
 
-const TEA_MOODS: Record<WeatherMoodKey, TeaRecommendation> = {
+const TEA_CARDS: TeaCardData[] = [
+  {
+    id: 'first-flush',
+    name: 'Spring / First Flush',
+    harvest: 'Spring · usually March to mid-April',
+    description:
+      'The first tender growth after winter dormancy. Lightly processed batches are prized for a bright, brisk cup and fresh floral character.',
+    tastingNote: 'Fresh greens, flowers, and a clean, lively finish.',
+    thumbnail: 'from-lime-100 via-emerald-50 to-white',
+    icon: <Sprout className="h-8 w-8 text-emerald-800" />,
+  },
+  {
+    id: 'second-flush',
+    name: 'Summer / Second Flush',
+    harvest: 'Early summer · commonly May to June',
+    description:
+      'Leaves mature in warmer weather and are often made into fuller-bodied orthodox teas. The famous muscatel style is associated with selected lots and careful processing.',
+    tastingNote: 'Rounder body, ripe fruit, and a distinctive muscatel note.',
+    thumbnail: 'from-amber-100 via-yellow-50 to-white',
+    icon: <Sun className="h-8 w-8 text-amber-800" />,
+  },
+  {
+    id: 'monsoon',
+    name: 'Monsoon Flush',
+    harvest: 'Monsoon · generally July to September',
+    description:
+      'Heavy seasonal rain brings rapid growth. Monsoon teas are commonly more robust and are often used for everyday blends rather than the most delicate high-elevation lots.',
+    tastingNote: 'Brisk, deep colour, and a hearty cup for wet weather.',
+    thumbnail: 'from-sky-100 via-cyan-50 to-white',
+    icon: <CloudRain className="h-8 w-8 text-sky-800" />,
+  },
+  {
+    id: 'autumn',
+    name: 'Autumn Flush',
+    harvest: 'Autumn · typically October to November',
+    description:
+      'Cooler, drier days slow the bushes before winter. The resulting leaf is often made into a warm, rounded cup with a softer edge than high-season teas.',
+    tastingNote: 'Coppery, mellow, and gently woody.',
+    thumbnail: 'from-orange-100 via-rose-50 to-white',
+    icon: <Leaf className="h-8 w-8 text-orange-800" />,
+  },
+  {
+    id: 'white',
+    name: 'White / Silver Needle',
+    harvest: 'Early spring · tender buds, picked in small lots',
+    description:
+      'A carefully handled, minimally processed style made from fine buds. Production is limited and varies by estate; the name describes a tea style, not a separate harvest season.',
+    tastingNote: 'Delicate, silky, and softly sweet; brew gently.',
+    thumbnail: 'from-stone-100 via-slate-50 to-white',
+    icon: <Mountain className="h-8 w-8 text-slate-700" />,
+  },
+  {
+    id: 'oolong',
+    name: 'Darjeeling Oolong',
+    harvest: 'Season-dependent · selected spring or summer lots',
+    description:
+      'Oolong is a processing style with partial oxidation. Estate, cultivar, plucking standard, and maker all shape the result, so it can vary substantially between batches.',
+    tastingNote: 'Floral to fruity, with a layered and lingering finish.',
+    thumbnail: 'from-violet-100 via-fuchsia-50 to-white',
+    icon: <Coffee className="h-8 w-8 text-violet-800" />,
+  },
+];
+
+const MOOD_DETAILS: Record<
+  WeatherMoodKey,
+  { label: string; summary: string; teaId: TeaId }
+> = {
   sunny: {
     label: 'Sunny & Mild',
-    weatherSummary: 'Crisp Himalayan sunshine & clear valley air',
-    primaryTea: 'Darjeeling Silver Needle (White)',
-    secondaryTea: 'Darjeeling First Flush',
-    notes:
-      'Delicate floral aromatics, natural honeyed warmth, and ripe melon/peach sweetness balanced by brisk spring blossoms.',
-    brewTip: 'Steep at 80°C for 3 minutes in preheated porcelain.',
+    summary: 'Clear skies and comfortable air',
+    teaId: 'first-flush',
   },
   misty: {
     label: 'Cool & Misty',
-    weatherSummary: 'Drifting ridge fog & cool mountain breeze',
-    primaryTea: 'Darjeeling Second Flush',
-    secondaryTea: 'Muscatel Estate Reserve',
-    notes:
-      'Signature fruity muscatel grape character with a rounded, warm amber body that cuts through the Darjeeling mist.',
-    brewTip: 'Steep at 90°C for 3.5 minutes; enjoy plain without milk.',
+    summary: 'Cool air or drifting ridge fog',
+    teaId: 'second-flush',
   },
   rainy: {
     label: 'Rainy / Chilly',
-    weatherSummary: 'Monsoon drizzle or brisk evening chill',
-    primaryTea: 'Roasted Autumn Flush / Castleton Oolong',
-    secondaryTea: 'Himalayan Spiced Chai',
-    notes:
-      'Toasted nutty hazelnut and almond warmth from autumn-roasted leaves, or comforting cardamom-ginger spiced chai.',
-    brewTip: 'Steep oolong at 92°C for 4 minutes for rich nutty depth.',
+    summary: 'Rain, drizzle, or a cold spell',
+    teaId: 'monsoon',
   },
   warm: {
     label: 'Warm Afternoon',
-    weatherSummary: 'Bright midday warmth along the foothills',
-    primaryTea: 'Darjeeling Green Tea',
-    secondaryTea: 'Cold-Brewed First Flush',
-    notes:
-      'Clean, grassy, and briskly refreshing with subtle sweet-pea notes and zero bitterness.',
-    brewTip: 'Steep at 75–80°C for 2 minutes or cold-steep overnight.',
+    summary: 'A warmer spell along the hills',
+    teaId: 'oolong',
   },
 };
 
-function mapOpenMeteoToMood(tempC: number, weatherCode: number): WeatherMoodKey {
-  // WMO weather codes: >= 51 drizzle/rain/thunder, 45/48 fog
+function mapOpenMeteoToMood(
+  tempC: number,
+  weatherCode: number
+): WeatherMoodKey {
   if (weatherCode >= 51 || tempC < 12) return 'rainy';
   if (weatherCode === 45 || weatherCode === 48 || weatherCode === 3 || tempC < 18) {
     return 'misty';
@@ -68,145 +142,233 @@ function mapOpenMeteoToMood(tempC: number, weatherCode: number): WeatherMoodKey 
 
 export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
   coords,
+  username,
   onClose,
 }) => {
   const [mood, setMood] = useState<WeatherMoodKey>('misty');
   const [liveTemp, setLiveTemp] = useState<number | null>(null);
-  const [sourceLabel, setSourceLabel] = useState<string>(
-    'Darjeeling Ridge Default'
-  );
+  const [sourceLabel, setSourceLabel] = useState('Checking current location weather…');
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [selectedTeaId, setSelectedTeaId] = useState<TeaId | null>(null);
+  const [poppedTeaId, setPoppedTeaId] = useState<TeaId | null>(null);
+  const teaCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
     const lat = coords.lat ?? 27.041;
     const lng = coords.lng ?? 88.2663;
-    let cancelled = false;
+    const controller = new AbortController();
+
+    setWeatherError(null);
+    setSourceLabel(
+      coords.lat !== null
+        ? 'Checking GPS weather…'
+        : 'Using Darjeeling weather until GPS is available…'
+    );
 
     fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code`
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code`,
+      { signal: controller.signal }
     )
-      .then((r) => r.json())
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Weather service returned ${response.status}.`);
+        }
+        return response.json();
+      })
       .then((json) => {
-        if (cancelled) return;
         const temp = json?.current?.temperature_2m;
         const code = json?.current?.weather_code;
-        if (typeof temp === 'number' && typeof code === 'number') {
-          setLiveTemp(temp);
-          setMood(mapOpenMeteoToMood(temp, code));
-          setSourceLabel(
-            coords.lat !== null
-              ? 'Live Open-Meteo (Your Coordinates)'
-              : 'Live Open-Meteo (Darjeeling)'
-          );
+        if (typeof temp !== 'number' || typeof code !== 'number') {
+          throw new Error('Current weather data was incomplete.');
         }
+        setLiveTemp(temp);
+        setMood(mapOpenMeteoToMood(temp, code));
+        setSourceLabel(
+          coords.lat !== null
+            ? 'Live weather at your GPS location'
+            : 'Live weather for Darjeeling'
+        );
       })
-      .catch(() => {
-        if (!cancelled) {
-          setSourceLabel('Offline Weather Mode (Manual Toggle)');
-        }
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        setWeatherError(
+          error instanceof Error ? error.message : 'Weather could not be loaded.'
+        );
+        setSourceLabel('GPS weather unavailable · showing local tea guide');
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [coords.lat, coords.lng]);
 
-  const active = TEA_MOODS[mood];
+  const recommendedTea = TEA_CARDS.find(
+    (tea) => tea.id === MOOD_DETAILS[mood].teaId
+  )!;
+
+  const revealRecommendation = () => {
+    const teaId = recommendedTea.id;
+    setRevealed(true);
+    setSelectedTeaId(teaId);
+    setPoppedTeaId(teaId);
+    window.setTimeout(() => setPoppedTeaId(null), 420);
+    window.setTimeout(
+      () => teaCardRefs.current[teaId]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }),
+      60
+    );
+  };
+
+  const setManualMood = (nextMood: WeatherMoodKey) => {
+    setMood(nextMood);
+    setRevealed(false);
+    setSelectedTeaId(null);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="hud-glass rounded-3xl max-w-md w-full p-5 text-slate-100 shadow-2xl space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Coffee className="w-5 h-5 text-amber-400" />
-            <div>
-              <h2 className="text-lg font-bold text-white">
-                Darjeeling Tea Mood
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
+      <div className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-[#FAF7F2] text-slate-800 shadow-2xl sm:rounded-3xl">
+        <header className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Coffee className="h-5 w-5 shrink-0 text-emerald-800" />
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-bold text-slate-800">
+                Darjeeling Tea Guide
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="truncate text-[11px] text-slate-500">
                 {sourceLabel}
-                {liveTemp !== null ? ` • ${liveTemp.toFixed(1)}°C` : ''}
+                {liveTemp !== null ? ` · ${liveTemp.toFixed(1)}°C` : ''}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-slate-800 text-slate-300"
+            aria-label="Close Tea Guide"
+            className="shrink-0 rounded-full p-2 text-slate-600 transition hover:bg-stone-200"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
-        </div>
+        </header>
 
-        {/* Manual Weather Toggle */}
-        <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setMood('sunny')}
-            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 transition ${
-              mood === 'sunny'
-                ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                : 'bg-slate-900/70 border-slate-800 text-slate-300'
-            }`}
-          >
-            <Sun className="w-3.5 h-3.5" />
-            Sunny &amp; Mild
-          </button>
-          <button
-            type="button"
-            onClick={() => setMood('misty')}
-            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 transition ${
-              mood === 'misty'
-                ? 'bg-sky-400/20 border-sky-400 text-sky-300'
-                : 'bg-slate-900/70 border-slate-800 text-slate-300'
-            }`}
-          >
-            <CloudFog className="w-3.5 h-3.5" />
-            Cool &amp; Misty
-          </button>
-          <button
-            type="button"
-            onClick={() => setMood('rainy')}
-            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 transition ${
-              mood === 'rainy'
-                ? 'bg-indigo-400/20 border-indigo-400 text-indigo-300'
-                : 'bg-slate-900/70 border-slate-800 text-slate-300'
-            }`}
-          >
-            <CloudRain className="w-3.5 h-3.5" />
-            Rainy / Chilly
-          </button>
-          <button
-            type="button"
-            onClick={() => setMood('warm')}
-            className={`px-3 py-2 rounded-xl border flex items-center gap-1.5 transition ${
-              mood === 'warm'
-                ? 'bg-emerald-400/20 border-emerald-400 text-emerald-300'
-                : 'bg-slate-900/70 border-slate-800 text-slate-300'
-            }`}
-          >
-            <Thermometer className="w-3.5 h-3.5" />
-            Warm Afternoon
-          </button>
-        </div>
+        <div className="overflow-y-auto p-4 sm:p-6">
+          <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-bold text-slate-800">
+                  Hey {username}, today&apos;s perfect tea is...
+                </p>
+                <p className="mt-1 text-xs text-slate-600">
+                  Matched to {MOOD_DETAILS[mood].summary.toLowerCase()}
+                  {liveTemp !== null ? ` at ${liveTemp.toFixed(1)}°C` : ''}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={revealRecommendation}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-900"
+              >
+                <Sparkles className="h-4 w-4" />
+                {revealed ? recommendedTea.name : 'Reveal my tea'}
+              </button>
+            </div>
+            {weatherError && (
+              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {weatherError} You can still browse the tea guide or choose a
+                weather mood below.
+              </p>
+            )}
+          </section>
 
-        {/* Tea Recommendation Card */}
-        <div className="bg-slate-900/85 border border-amber-400/30 rounded-2xl p-4 space-y-2.5">
-          <div className="text-[11px] font-semibold text-amber-300 uppercase tracking-wider">
-            {active.label} • {active.weatherSummary}
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(
+              [
+                ['sunny', <Sun className="h-4 w-4" />, 'Sunny'],
+                ['misty', <CloudFog className="h-4 w-4" />, 'Misty'],
+                ['rainy', <CloudRain className="h-4 w-4" />, 'Rainy'],
+                ['warm', <Thermometer className="h-4 w-4" />, 'Warm'],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={mood === key}
+                onClick={() => setManualMood(key)}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                  mood === key
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
+                    : 'border-stone-200 bg-white text-slate-600 hover:bg-stone-100'
+                }`}
+              >
+                {icon}
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="text-base font-bold text-white">
-            {active.primaryTea}
-          </div>
-          <div className="text-xs text-emerald-300 font-medium">
-            Also recommended: {active.secondaryTea}
-          </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            {active.notes}
-          </p>
-          <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800">
-            Brewing Tip: {active.brewTip}
+
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {TEA_CARDS.map((tea) => {
+              const isSelected = selectedTeaId === tea.id;
+              const isRecommended = revealed && recommendedTea.id === tea.id;
+              return (
+                <article
+                  key={tea.id}
+                  className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition duration-300 ${
+                    isSelected
+                      ? 'scale-[1.025] border-emerald-500 shadow-lg ring-2 ring-emerald-200'
+                      : 'border-stone-200 hover:border-stone-300'
+                  } ${poppedTeaId === tea.id ? 'scale-[1.05]' : ''}`}
+                >
+                  <button
+                    ref={(element) => {
+                      teaCardRefs.current[tea.id] = element;
+                    }}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setSelectedTeaId(tea.id);
+                      setRevealed(false);
+                    }}
+                    className="block w-full text-left"
+                  >
+                    <div
+                      className={`relative flex h-24 items-center justify-between overflow-hidden bg-gradient-to-br px-5 ${tea.thumbnail}`}
+                    >
+                      <div className="absolute -right-4 -top-8 h-28 w-28 rounded-full border border-white/80" />
+                      <div className="absolute -right-1 -top-2 h-20 w-20 rounded-full border border-white/70" />
+                      <div className="relative rounded-2xl border border-white/70 bg-white/70 p-3 shadow-sm">
+                        {tea.icon}
+                      </div>
+                      <span className="relative rounded-full border border-white/80 bg-white/80 px-2.5 py-1 text-[10px] font-bold text-slate-700">
+                        {isRecommended ? 'Today’s match' : 'Darjeeling tea'}
+                      </span>
+                    </div>
+                    <div className="p-4">
+                      <h3 className="text-sm font-bold text-slate-800">
+                        {tea.name}
+                      </h3>
+                      <p className="mt-1 text-[11px] font-semibold text-emerald-800">
+                        {tea.harvest}
+                      </p>
+                      <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                        {tea.description}
+                      </p>
+                      <p className="mt-2 text-xs italic text-slate-500">
+                        {tea.tastingNote}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="border-t border-stone-100 px-4 py-2">
+                    <ReadAloudButton text={activeSpeechForTea(tea)} />
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       </div>
     </div>
   );
 };
+
+function activeSpeechForTea(tea: TeaCardData): string {
+  return `${tea.name}. Harvest timing: ${tea.harvest}. ${tea.description} ${tea.tastingNote}`;
+}
