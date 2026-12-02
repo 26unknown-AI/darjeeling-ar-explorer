@@ -1,4 +1,4 @@
-import { PlayerState, PlayHistoryEntry } from '../types/game';
+import { PlayerState, PlaySessionRecord } from '../types/game';
 
 export interface AuthSession {
   userId: string;
@@ -16,12 +16,27 @@ interface LocalAccountRecord {
   playerState: PlayerState;
 }
 
-const ACCOUNTS_KEY = 'darjeeling_ar_local_accounts_v1';
-const SESSION_KEY = 'darjeeling_ar_auth_session_v1';
+const ACCOUNTS_KEY = 'darjeeling_ar_v2_accounts';
+const SESSION_KEY = 'darjeeling_ar_v2_session';
+export const PLAYER_STORAGE_KEY = 'darjeeling_ar_v2_player';
+
+const LEGACY_KEYS = [
+  'darjeeling_ar_player_v1',
+  'darjeeling_ar_local_accounts_v1',
+  'darjeeling_ar_auth_session_v1',
+];
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> }).env;
 const SUPABASE_URL = metaEnv?.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = metaEnv?.VITE_SUPABASE_ANON_KEY;
+
+export function clearLegacyStorage(): void {
+  try {
+    LEGACY_KEYS.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
@@ -93,13 +108,13 @@ async function supabaseFetch(
 }
 
 export async function signUpAccount(
-  email: string,
+  emailOrUsername: string,
   password: string,
   name: string,
   initialPlayer: PlayerState
 ): Promise<{ session: AuthSession; error?: string }> {
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanName = name.trim() || 'HimalayanScout';
+  const cleanEmail = emailOrUsername.trim().toLowerCase();
+  const cleanName = name.trim() || cleanEmail.split('@')[0] || 'Explorer';
 
   if (isSupabaseConfigured()) {
     try {
@@ -114,7 +129,12 @@ export async function signUpAccount(
       const json = await res.json();
       if (!res.ok) {
         return {
-          session: { userId: '', email: cleanEmail, name: cleanName, provider: 'supabase' },
+          session: {
+            userId: '',
+            email: cleanEmail,
+            name: cleanName,
+            provider: 'supabase',
+          },
           error: json.msg || json.error_description || 'Sign-up failed.',
         };
       }
@@ -131,7 +151,7 @@ export async function signUpAccount(
               name: cleanName,
               exp: initialPlayer.exp,
               coins: initialPlayer.coins,
-              unlocked_scroll_ids: initialPlayer.unlockedScrollIds,
+              player_state: initialPlayer,
             }),
           },
           accessToken
@@ -147,15 +167,20 @@ export async function signUpAccount(
       saveSession(session);
       return { session };
     } catch {
-      // Fall through to local fallback if offline
+      // Fall through to local DB fallback
     }
   }
 
   const accounts = loadLocalAccounts();
   if (accounts[cleanEmail]) {
     return {
-      session: { userId: '', email: cleanEmail, name: cleanName, provider: 'local' },
-      error: 'An account with this email already exists.',
+      session: {
+        userId: '',
+        email: cleanEmail,
+        name: cleanName,
+        provider: 'local',
+      },
+      error: 'An account with this email/username already exists.',
     };
   }
 
@@ -181,10 +206,14 @@ export async function signUpAccount(
 }
 
 export async function loginAccount(
-  email: string,
+  emailOrUsername: string,
   password: string
-): Promise<{ session: AuthSession | null; loadedState?: PlayerState; error?: string }> {
-  const cleanEmail = email.trim().toLowerCase();
+): Promise<{
+  session: AuthSession | null;
+  loadedState?: PlayerState;
+  error?: string;
+}> {
+  const cleanEmail = emailOrUsername.trim().toLowerCase();
 
   if (isSupabaseConfigured()) {
     try {
@@ -196,7 +225,10 @@ export async function loginAccount(
       if (!res.ok) {
         return {
           session: null,
-          error: json.error_description || json.msg || 'Invalid email or password.',
+          error:
+            json.error_description ||
+            json.msg ||
+            'Invalid credentials.',
         };
       }
       const userId = json.user?.id as string;
@@ -214,7 +246,7 @@ export async function loginAccount(
       saveSession(session);
       return { session };
     } catch {
-      // Fall through to local fallback
+      // Fall through to local DB fallback
     }
   }
 
@@ -241,11 +273,15 @@ export async function loginAccount(
 export async function syncAccountState(
   session: AuthSession | null,
   playerState: PlayerState,
-  latestHistoryEntry?: PlayHistoryEntry
+  latestHistoryEntry?: PlaySessionRecord
 ): Promise<void> {
   if (!session) return;
 
-  if (session.provider === 'supabase' && session.accessToken && isSupabaseConfigured()) {
+  if (
+    session.provider === 'supabase' &&
+    session.accessToken &&
+    isSupabaseConfigured()
+  ) {
     try {
       await supabaseFetch(
         `/rest/v1/profiles?id=eq.${encodeURIComponent(session.userId)}`,
@@ -255,7 +291,7 @@ export async function syncAccountState(
             name: playerState.name,
             exp: playerState.exp,
             coins: playerState.coins,
-            unlocked_scroll_ids: playerState.unlockedScrollIds,
+            player_state: playerState,
           }),
         },
         session.accessToken
@@ -268,10 +304,11 @@ export async function syncAccountState(
             body: JSON.stringify({
               id: latestHistoryEntry.id,
               user_id: session.userId,
-              type: latestHistoryEntry.type,
-              title: latestHistoryEntry.title,
-              exp_delta: latestHistoryEntry.expDelta ?? 0,
-              coins_delta: latestHistoryEntry.coinsDelta ?? 0,
+              location_name: latestHistoryEntry.locationName,
+              items_claimed: latestHistoryEntry.itemsClaimed,
+              exp_earned: latestHistoryEntry.expEarned,
+              coins_earned: latestHistoryEntry.coinsEarned,
+              summary: latestHistoryEntry.summary,
               created_at: new Date(latestHistoryEntry.timestamp).toISOString(),
             }),
           },
@@ -292,7 +329,11 @@ export async function syncAccountState(
 }
 
 export async function logoutAccount(session: AuthSession | null): Promise<void> {
-  if (session?.provider === 'supabase' && session.accessToken && isSupabaseConfigured()) {
+  if (
+    session?.provider === 'supabase' &&
+    session.accessToken &&
+    isSupabaseConfigured()
+  ) {
     await supabaseFetch(
       '/auth/v1/logout',
       { method: 'POST' },
@@ -302,8 +343,14 @@ export async function logoutAccount(session: AuthSession | null): Promise<void> 
   saveSession(null);
 }
 
-export async function deleteAccount(session: AuthSession | null): Promise<void> {
-  if (session?.provider === 'supabase' && session.accessToken && isSupabaseConfigured()) {
+export async function deleteAccountAndAllData(
+  session: AuthSession | null
+): Promise<void> {
+  if (
+    session?.provider === 'supabase' &&
+    session.accessToken &&
+    isSupabaseConfigured()
+  ) {
     try {
       await supabaseFetch(
         `/rest/v1/play_history?user_id=eq.${encodeURIComponent(session.userId)}`,
@@ -321,7 +368,7 @@ export async function deleteAccount(session: AuthSession | null): Promise<void> 
         session.accessToken
       ).catch(() => {});
     } catch {
-      // Continue clearing local session & records
+      // Continue clearing local data
     }
   }
 
@@ -331,4 +378,9 @@ export async function deleteAccount(session: AuthSession | null): Promise<void> 
     saveLocalAccounts(accounts);
   }
   saveSession(null);
+  try {
+    localStorage.removeItem(PLAYER_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }

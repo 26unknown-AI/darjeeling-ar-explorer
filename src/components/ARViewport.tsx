@@ -1,56 +1,114 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   AlertTriangle,
   CameraOff,
+  Coffee,
   Footprints,
+  MapPin,
   Radar,
   Sparkles,
 } from 'lucide-react';
-import {
-  animateCollectibleEffects,
-  createCollectibleMesh,
-} from '../engine/assetTo3D';
-import { SceneAnalyzer } from '../engine/sceneAnalyzer';
+import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
 import { MotionController } from '../engine/motionController';
-import { SceneAnalysis, SpawnedCollectible, TravelMode } from '../types/game';
+import { SceneAnalyzer } from '../engine/sceneAnalyzer';
+import {
+  CollectibleKind,
+  DarjeelingSite,
+  GatewayStation,
+  SceneAnalysis,
+  SpawnedCollectible,
+} from '../types/game';
+
+export type NearbyTarget =
+  | { kind: 'site'; data: DarjeelingSite; distanceM: number }
+  | { kind: 'station'; data: GatewayStation; distanceM: number };
 
 interface ARViewportProps {
   collectibles: SpawnedCollectible[];
-  travelMode: TravelMode;
   onCollect: (item: SpawnedCollectible) => void;
   onRequestRespawn: (
     playerPos: { x: number; z: number },
     analysis: SceneAnalysis | null
   ) => void;
-  onScanLandmark: (payload: {
-    gpsLat: number | null;
-    gpsLng: number | null;
-    playerPos: { x: number; z: number };
-    analysis: SceneAnalysis | null;
-  }) => void;
+  onOpenScanner: (target: NearbyTarget) => void;
+  onOpenTeaMood: (coords: { lat: number | null; lng: number | null }) => void;
 }
 
-interface ParticleBurst {
-  points: THREE.Points;
-  velocities: Float32Array;
-  age: number;
-  maxAge: number;
+interface ProjectedSprite {
+  id: string;
+  kind: CollectibleKind;
+  screenX: number;
+  screenY: number;
+  sizePx: number;
+  distanceM: number;
+  isPulling: boolean;
 }
 
-interface ExpandingRing {
-  mesh: THREE.Mesh;
-  age: number;
-  maxAge: number;
+interface RadialBurst {
+  id: string;
+  x: number;
+  y: number;
+  color: string;
 }
+
+const ASSET_IMAGES: Record<CollectibleKind, string> = {
+  boost: '/assets/raw/boost.jpeg',
+  coin: '/assets/raw/coin.png',
+  cube: '/assets/raw/cube.jpeg',
+  exp: '/assets/raw/exp.jpeg',
+  puzzle: '/assets/raw/puzzle-piece.jpeg',
+  scroll: '/assets/raw/scroll.jpeg',
+};
+
+const KIND_STYLES: Record<
+  CollectibleKind,
+  { label: string; ring: string; glow: string; hex: string }
+> = {
+  coin: {
+    label: 'Coin',
+    ring: 'border-amber-400',
+    glow: 'shadow-[0_0_24px_rgba(250,204,21,0.75)]',
+    hex: '#facc15',
+  },
+  exp: {
+    label: 'EXP',
+    ring: 'border-sky-400',
+    glow: 'shadow-[0_0_24px_rgba(56,189,248,0.75)]',
+    hex: '#38bdf8',
+  },
+  boost: {
+    label: 'Boost',
+    ring: 'border-orange-400',
+    glow: 'shadow-[0_0_26px_rgba(249,115,22,0.85)]',
+    hex: '#f97316',
+  },
+  puzzle: {
+    label: 'Puzzle',
+    ring: 'border-purple-400',
+    glow: 'shadow-[0_0_24px_rgba(168,85,247,0.8)]',
+    hex: '#a855f7',
+  },
+  cube: {
+    label: 'Cube',
+    ring: 'border-pink-400',
+    glow: 'shadow-[0_0_26px_rgba(236,72,153,0.85)]',
+    hex: '#ec4899',
+  },
+  scroll: {
+    label: 'Scroll',
+    ring: 'border-emerald-400',
+    glow: 'shadow-[0_0_26px_rgba(16,185,129,0.85)]',
+    hex: '#10b981',
+  },
+};
 
 const MAGNETIC_PULL_DISTANCE = 2.8;
-const AUTO_CLAIM_DISTANCE = 1.25;
+const AUTO_CLAIM_DISTANCE = 1.5;
 const WALK_SPEED_MPS = 3.2;
 
 let sharedAudioCtx: AudioContext | null = null;
 
-/** Synthesizes a bright two-tone chime using the Web Audio API. */
 function playCollectChime(): void {
   try {
     const AudioCtx =
@@ -58,196 +116,110 @@ function playCollectChime(): void {
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtx) return;
-    if (!sharedAudioCtx) {
-      sharedAudioCtx = new AudioCtx();
-    }
+    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
     if (sharedAudioCtx.state === 'suspended') {
       sharedAudioCtx.resume().catch(() => {});
     }
-
     const now = sharedAudioCtx.currentTime;
-    const notes = [880, 1318.5];
-    notes.forEach((freq, idx) => {
+    [880, 1318.5].forEach((freq, idx) => {
       if (!sharedAudioCtx) return;
       const osc = sharedAudioCtx.createOscillator();
       const gain = sharedAudioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.065);
-      gain.gain.setValueAtTime(0.0001, now + idx * 0.065);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.065 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.065 + 0.28);
+      osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.06 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.06 + 0.28);
       osc.connect(gain);
       gain.connect(sharedAudioCtx.destination);
-      osc.start(now + idx * 0.065);
-      osc.stop(now + idx * 0.065 + 0.3);
+      osc.start(now + idx * 0.06);
+      osc.stop(now + idx * 0.06 + 0.3);
     });
   } catch {
-    // Ignore audio errors if blocked by browser autoplay policy
+    // Ignore audio errors
   }
 }
 
-/** Creates a 20-particle golden/cyan Three.js Points burst at the claimed position. */
-function spawnClaimBurst(
-  scene: THREE.Scene,
-  origin: THREE.Vector3
-): ParticleBurst {
-  const count = 20;
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  const velocities = new Float32Array(count * 3);
-
-  const gold = new THREE.Color(0xfacc15);
-  const cyan = new THREE.Color(0x38bdf8);
-
-  for (let i = 0; i < count; i++) {
-    positions[i * 3] = origin.x;
-    positions[i * 3 + 1] = origin.y;
-    positions[i * 3 + 2] = origin.z;
-
-    const c = i % 2 === 0 ? gold : cyan;
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
-
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    const speed = 1.6 + Math.random() * 2.2;
-    velocities[i * 3] = speed * Math.sin(phi) * Math.cos(theta);
-    velocities[i * 3 + 1] = speed * Math.cos(phi) + 0.6;
-    velocities[i * 3 + 2] = speed * Math.sin(phi) * Math.sin(theta);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-  const mat = new THREE.PointsMaterial({
-    size: 0.11,
-    vertexColors: true,
-    transparent: true,
-    opacity: 1,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
-  const points = new THREE.Points(geo, mat);
-  scene.add(points);
-  return { points, velocities, age: 0, maxAge: 0.75 };
-}
-
-/** Spawns an expanding glowing shockwave ring on redemption. */
-function spawnExpandingRing(
-  scene: THREE.Scene,
-  origin: THREE.Vector3
-): ExpandingRing {
-  const geo = new THREE.RingGeometry(0.18, 0.28, 32);
-  const mat = new THREE.MeshBasicMaterial({
-    color: 0xfacc15,
-    transparent: true,
-    opacity: 0.95,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(origin);
-  mesh.rotation.x = -Math.PI / 2;
-  scene.add(mesh);
-  return { mesh, age: 0, maxAge: 0.55 };
-}
-
-/** Spawns a small glowing trail particle behind a magnetically pulled collectible. */
-function spawnTrailParticle(
-  scene: THREE.Scene,
-  origin: THREE.Vector3
-): ParticleBurst {
-  const positions = new Float32Array([
-    origin.x + (Math.random() - 0.5) * 0.14,
-    origin.y + (Math.random() - 0.5) * 0.14,
-    origin.z + (Math.random() - 0.5) * 0.14,
-  ]);
-  const colors = new Float32Array([1.0, 0.85, 0.25]);
-  const velocities = new Float32Array([0, 0.15, 0]);
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-  const mat = new THREE.PointsMaterial({
-    size: 0.09,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
-  const points = new THREE.Points(geo, mat);
-  scene.add(points);
-  return { points, velocities, age: 0, maxAge: 0.35 };
+function haversineMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 export const ARViewport: React.FC<ARViewportProps> = ({
   collectibles,
-  travelMode,
   onCollect,
   onRequestRespawn,
-  onScanLandmark,
+  onOpenScanner,
+  onOpenTeaMood,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const meshMapRef = useRef<Map<string, THREE.Group>>(new Map());
-  const burstsRef = useRef<ParticleBurst[]>([]);
-  const ringsRef = useRef<ExpandingRing[]>([]);
+  const worldPosRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const claimedIdsRef = useRef<Set<string>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
-  const travelModeRef = useRef<TravelMode>(travelMode);
   const keysRef = useRef<Set<string>>(new Set());
   const motionRef = useRef<MotionController>(new MotionController());
   const analyzerRef = useRef<SceneAnalyzer>(new SceneAnalyzer());
-  const dragRef = useRef<{
-    active: boolean;
-    startX: number;
-    startY: number;
-    x: number;
-    y: number;
-  }>({
+  const dragRef = useRef<{ active: boolean; x: number; y: number }>({
     active: false,
-    startX: 0,
-    startY: 0,
     x: 0,
     y: 0,
   });
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<SceneAnalysis | null>(null);
-  const [steps, setSteps] = useState(0);
-  const [isIndoorMode, setIsIndoorMode] = useState(true);
-  const [isScanning, setIsScanning] = useState(false);
+  const [sprites, setSprites] = useState<ProjectedSprite[]>([]);
+  const [bursts, setBursts] = useState<RadialBurst[]>([]);
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number | null;
+    lng: number | null;
+  }>({ lat: null, lng: null });
+  const [simId, setSimId] = useState<string>('');
 
   useEffect(() => {
     collectiblesRef.current = collectibles;
+    const activeIds = new Set(
+      collectibles.filter((c) => !c.collected).map((c) => c.id)
+    );
+    worldPosRef.current.forEach((_, id) => {
+      if (!activeIds.has(id)) {
+        worldPosRef.current.delete(id);
+        claimedIdsRef.current.delete(id);
+      }
+    });
+    collectibles.forEach((item) => {
+      if (!item.collected && !worldPosRef.current.has(item.id)) {
+        worldPosRef.current.set(
+          item.id,
+          new THREE.Vector3(item.position.x, item.position.y, item.position.z)
+        );
+      }
+    });
   }, [collectibles]);
 
   useEffect(() => {
     onCollectRef.current = onCollect;
   }, [onCollect]);
 
-  // Sync travel mode
-  useEffect(() => {
-    travelModeRef.current = travelMode;
-    motionRef.current.setMode(travelMode);
-  }, [travelMode]);
-
-  // Keyboard WASD / Arrow movement in Walking mode
+  // Keyboard WASD / Arrow movement
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       keysRef.current.add(e.key.toLowerCase());
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -261,7 +233,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     };
   }, []);
 
-  // Initialize camera stream (rear camera priority) + SceneAnalyzer
+  // Initialize rear camera + SceneAnalyzer
   useEffect(() => {
     let stream: MediaStream | null = null;
     let cancelled = false;
@@ -290,7 +262,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       } catch {
         if (!cancelled) {
           setCameraError(
-            'Camera permission denied or no camera found. Using simulated Himalayan backdrop.'
+            'Camera unavailable. Using simulated Himalayan backdrop.'
           );
         }
       }
@@ -301,51 +273,50 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
     const interval = window.setInterval(() => {
       if (videoRef.current && !cameraError) {
-        const nextAnalysis = analyzerRef.current.analyzeVideoFrame(
-          videoRef.current
-        );
-        setAnalysis(nextAnalysis);
-        motionRef.current.setIndoorHint(nextAnalysis.isIndoor);
+        setAnalysis(analyzerRef.current.analyzeVideoFrame(videoRef.current));
       }
     }, 800);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-      }
+      if (stream) stream.getTracks().forEach((t) => t.stop());
     };
   }, [cameraError]);
 
-  const redeemCollectible = (id: string, group: THREE.Group) => {
-    const scene = sceneRef.current;
-    if (!scene || claimedIdsRef.current.has(id)) return;
+  const triggerBurstAt = (x: number, y: number, kind: CollectibleKind) => {
+    const burstId = `burst-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setBursts((prev) => [
+      ...prev,
+      { id: burstId, x, y, color: KIND_STYLES[kind].hex },
+    ]);
+    window.setTimeout(() => {
+      setBursts((prev) => prev.filter((b) => b.id !== burstId));
+    }, 650);
+  };
 
-    claimedIdsRef.current.add(id);
-    burstsRef.current.push(spawnClaimBurst(scene, group.position));
-    ringsRef.current.push(spawnExpandingRing(scene, group.position));
-    playCollectChime();
-
-    // Remove mesh immediately for instant visual feedback
-    scene.remove(group);
-    meshMapRef.current.delete(id);
-
+  const redeemItem = (
+    id: string,
+    screenX: number,
+    screenY: number
+  ) => {
+    if (claimedIdsRef.current.has(id)) return;
     const item = collectiblesRef.current.find(
       (c) => c.id === id && !c.collected
     );
-    if (item) {
-      onCollectRef.current(item);
-    }
+    if (!item) return;
+
+    claimedIdsRef.current.add(id);
+    worldPosRef.current.delete(id);
+    playCollectChime();
+    triggerBurstAt(screenX, screenY, item.kind);
+    onCollectRef.current(item);
   };
 
-  // Initialize Three.js WebGL overlay
+  // Projection + Proximity Loop
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
-    const scene = new THREE.Scene();
-    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(
       65,
@@ -353,60 +324,40 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       0.1,
       100
     );
-    camera.position.set(0, 0, 0);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setClearColor(0x000000, 0);
-    container.appendChild(renderer.domElement);
-    rendererRef.current = renderer;
-
-    // 3-point lighting: Hemisphere sky/ground + Directional key + Rim point light
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
-    keyLight.position.set(3, 5, 4);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.PointLight(0x38bdf8, 1.4, 18);
-    rimLight.position.set(-3, 2, -4);
-    scene.add(rimLight);
-
     motionRef.current.start((st) => {
-      setSteps(st.steps);
-      setIsIndoorMode(st.isIndoorOrLowGps);
+      setGpsCoords((prev) =>
+        prev.lat === st.gpsLat && prev.lng === st.gpsLng
+          ? prev
+          : { lat: st.gpsLat, lng: st.gpsLng }
+      );
     });
 
     let animId = 0;
-    const clock = new THREE.Clock();
-    let trailAccum = 0;
+    let lastTime = performance.now();
+    const projVec = new THREE.Vector3();
 
-    const animate = () => {
+    const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.elapsedTime;
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+      const t = now / 1000;
 
-      // Desktop/laptop WASD & Arrow simulation in Walking mode, or Train wave drift
-      if (travelModeRef.current === 'walking') {
-        const keys = keysRef.current;
-        let forward = 0;
-        let strafe = 0;
-        if (keys.has('w') || keys.has('arrowup')) forward += 1;
-        if (keys.has('s') || keys.has('arrowdown')) forward -= 1;
-        if (keys.has('d') || keys.has('arrowright')) strafe += 1;
-        if (keys.has('a') || keys.has('arrowleft')) strafe -= 1;
-        if (forward !== 0 || strafe !== 0) {
-          const len = Math.hypot(forward, strafe);
-          motionRef.current.moveRelative(
-            (forward / len) * WALK_SPEED_MPS * dt,
-            (strafe / len) * WALK_SPEED_MPS * dt
-          );
-        }
-      } else {
-        motionRef.current.updateTrainWave(dt, t);
+      // Desktop WASD / Arrow movement
+      const keys = keysRef.current;
+      let forward = 0;
+      let strafe = 0;
+      if (keys.has('w') || keys.has('arrowup')) forward += 1;
+      if (keys.has('s') || keys.has('arrowdown')) forward -= 1;
+      if (keys.has('d') || keys.has('arrowright')) strafe += 1;
+      if (keys.has('a') || keys.has('arrowleft')) strafe -= 1;
+      if (forward !== 0 || strafe !== 0) {
+        const len = Math.hypot(forward, strafe);
+        motionRef.current.moveRelative(
+          (forward / len) * WALK_SPEED_MPS * dt,
+          (strafe / len) * WALK_SPEED_MPS * dt
+        );
       }
 
       const motion = motionRef.current.getState();
@@ -414,91 +365,66 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       camera.rotation.order = 'YXZ';
       camera.rotation.y = motion.yaw;
       camera.rotation.x = motion.pitch;
+      camera.updateMatrixWorld();
 
-      trailAccum += dt;
-      const emitTrail = trailAccum >= 0.045;
-      if (emitTrail) trailAccum = 0;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      const nextSprites: ProjectedSprite[] = [];
 
-      // Proximity Magnetic Pull (< 2.8m) & Auto-Claim (< 1.25m)
-      meshMapRef.current.forEach((group, id) => {
+      worldPosRef.current.forEach((pos, id) => {
         if (claimedIdsRef.current.has(id)) return;
+        const item = collectiblesRef.current.find(
+          (c) => c.id === id && !c.collected
+        );
+        if (!item) return;
 
-        const d = camera.position.distanceTo(group.position);
+        const d = camera.position.distanceTo(pos);
+
+        // Project 3D world coordinate to screen space
+        projVec.copy(pos);
+        projVec.y += Math.sin(t * 2.4 + id.length) * 0.08; // floating bob
+        projVec.project(camera);
+
+        const rawX = (projVec.x * 0.5 + 0.5) * w;
+        const rawY = (-projVec.y * 0.5 + 0.5) * h;
+        // Safe HUD clearance margins (avoid top bar & bottom dock)
+        const clampedY = Math.max(92, Math.min(h - 130, rawY));
 
         if (d < AUTO_CLAIM_DISTANCE) {
-          redeemCollectible(id, group);
+          redeemItem(id, Math.max(48, Math.min(w - 48, rawX)), clampedY);
           return;
         }
 
-        let spinMultiplier = 1;
-        if (d < MAGNETIC_PULL_DISTANCE) {
-          const pullAlpha = Math.min(1, dt * 3.6);
-          group.position.lerp(camera.position, pullAlpha);
-          spinMultiplier = 1 + (MAGNETIC_PULL_DISTANCE - d) * 2.8;
-          if (emitTrail) {
-            burstsRef.current.push(spawnTrailParticle(scene, group.position));
-          }
+        const isPulling = d < MAGNETIC_PULL_DISTANCE;
+        if (isPulling) {
+          pos.lerp(camera.position, Math.min(1, dt * 3.8));
         }
 
-        animateCollectibleEffects(group, t, dt, spinMultiplier);
+        // Only render if in front of camera (z < 1)
+        if (projVec.z < 1 && rawX >= -60 && rawX <= w + 60) {
+          const sizePx = Math.max(68, Math.min(108, Math.round(280 / Math.max(1.8, d))));
+          nextSprites.push({
+            id,
+            kind: item.kind,
+            screenX: rawX,
+            screenY: clampedY,
+            sizePx,
+            distanceM: d,
+            isPulling,
+          });
+        }
       });
 
-      // Animate and clean up claim bursts & magnetic trails
-      for (let i = burstsRef.current.length - 1; i >= 0; i--) {
-        const burst = burstsRef.current[i];
-        burst.age += dt;
-        const progress = burst.age / burst.maxAge;
-        if (progress >= 1) {
-          scene.remove(burst.points);
-          burst.points.geometry.dispose();
-          (burst.points.material as THREE.Material).dispose();
-          burstsRef.current.splice(i, 1);
-          continue;
-        }
-
-        const posAttr = burst.points.geometry.getAttribute(
-          'position'
-        ) as THREE.BufferAttribute;
-        const arr = posAttr.array as Float32Array;
-        for (let p = 0; p < arr.length / 3; p++) {
-          arr[p * 3] += burst.velocities[p * 3] * dt;
-          arr[p * 3 + 1] += burst.velocities[p * 3 + 1] * dt;
-          arr[p * 3 + 2] += burst.velocities[p * 3 + 2] * dt;
-          burst.velocities[p * 3 + 1] -= 2.4 * dt;
-        }
-        posAttr.needsUpdate = true;
-        (burst.points.material as THREE.PointsMaterial).opacity =
-          1 - progress;
-      }
-
-      // Animate and clean up expanding shockwave rings
-      for (let i = ringsRef.current.length - 1; i >= 0; i--) {
-        const ring = ringsRef.current[i];
-        ring.age += dt;
-        const progress = ring.age / ring.maxAge;
-        if (progress >= 1) {
-          scene.remove(ring.mesh);
-          ring.mesh.geometry.dispose();
-          (ring.mesh.material as THREE.Material).dispose();
-          ringsRef.current.splice(i, 1);
-          continue;
-        }
-        const scale = 1 + progress * 4.5;
-        ring.mesh.scale.set(scale, scale, 1);
-        (ring.mesh.material as THREE.MeshBasicMaterial).opacity =
-          0.95 * (1 - progress);
-      }
-
-      renderer.render(scene, camera);
+      setSprites(nextSprites);
     };
-    animate();
+
+    animId = requestAnimationFrame(animate);
 
     const handleResize = () => {
       if (!container) return;
       camera.aspect =
         container.clientWidth / Math.max(1, container.clientHeight);
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
     };
     window.addEventListener('resize', handleResize);
 
@@ -506,51 +432,66 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
       motionRef.current.stop();
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) {
-        container.removeChild(renderer.domElement);
-      }
     };
   }, []);
 
-  // Sync collectibles to Three.js scene
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
+  // Compute nearest Darjeeling site or DHR station within GPS radius
+  const nearbyTarget: NearbyTarget | null = useMemo(() => {
+    if (gpsCoords.lat === null || gpsCoords.lng === null) return null;
 
-    const activeIds = new Set(
-      collectibles.filter((c) => !c.collected).map((c) => c.id)
-    );
-
-    // Remove collected or stale meshes
-    meshMapRef.current.forEach((group, id) => {
-      if (!activeIds.has(id)) {
-        scene.remove(group);
-        meshMapRef.current.delete(id);
-        claimedIdsRef.current.delete(id);
+    let best: NearbyTarget | null = null;
+    for (const station of DHR_STATIONS) {
+      const d = haversineMeters(
+        gpsCoords.lat,
+        gpsCoords.lng,
+        station.coordinates.lat,
+        station.coordinates.lng
+      );
+      if (d <= station.radiusMeters && (!best || d < best.distanceM)) {
+        best = { kind: 'station', data: station, distanceM: d };
       }
-    });
+    }
+    for (const site of DARJEELING_SITES) {
+      const d = haversineMeters(
+        gpsCoords.lat,
+        gpsCoords.lng,
+        site.coordinates.lat,
+        site.coordinates.lng
+      );
+      if (d <= site.radiusMeters && (!best || d < best.distanceM)) {
+        best = { kind: 'site', data: site, distanceM: d };
+      }
+    }
+    return best;
+  }, [gpsCoords.lat, gpsCoords.lng]);
 
-    // Add new meshes
-    collectibles.forEach((item) => {
-      if (item.collected || meshMapRef.current.has(item.id)) return;
-      createCollectibleMesh(item.kind, item.id).then((group) => {
-        if (item.collected || !sceneRef.current) return;
-        group.position.set(item.position.x, item.position.y, item.position.z);
-        sceneRef.current.add(group);
-        meshMapRef.current.set(item.id, group);
-      });
-    });
-  }, [collectibles]);
+  const handleSimulatorChange = (val: string) => {
+    setSimId(val);
+    if (!val) {
+      motionRef.current.setSimulatedLocation(null, null, null);
+      return;
+    }
+    const station = DHR_STATIONS.find((s) => s.id === val);
+    if (station) {
+      motionRef.current.setSimulatedLocation(
+        station.id,
+        station.coordinates.lat,
+        station.coordinates.lng
+      );
+      return;
+    }
+    const site = DARJEELING_SITES.find((s) => s.id === val);
+    if (site) {
+      motionRef.current.setSimulatedLocation(
+        site.id,
+        site.coordinates.lat,
+        site.coordinates.lng
+      );
+    }
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      x: e.clientX,
-      y: e.clientY,
-    };
+    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -562,58 +503,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     motionRef.current.applyLookDelta(dx, dy);
   };
 
-  // Backup direct-tap raycast redemption if player taps a collectible without dragging
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const wasDragging =
-      dragRef.current.active &&
-      (Math.abs(e.clientX - dragRef.current.startX) > 8 ||
-        Math.abs(e.clientY - dragRef.current.startY) > 8);
+  const handlePointerUp = () => {
     dragRef.current.active = false;
-    if (wasDragging) return;
-
-    const container = containerRef.current;
-    const camera = cameraRef.current;
-    if (!container || !camera) return;
-
-    const rect = container.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      -((e.clientY - rect.top) / rect.height) * 2 + 1
-    );
-
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(pointer, camera);
-
-    const meshes = Array.from(meshMapRef.current.values());
-    const hits = raycaster.intersectObjects(meshes, true);
-    if (hits.length > 0) {
-      let obj: THREE.Object3D | null = hits[0].object;
-      while (obj && !obj.userData?.collectibleId) {
-        obj = obj.parent;
-      }
-      const id = obj?.userData?.collectibleId as string | undefined;
-      if (id) {
-        const group = meshMapRef.current.get(id);
-        if (group) {
-          redeemCollectible(id, group);
-        }
-      }
-    }
-  };
-
-  const handleScanClick = () => {
-    if (isScanning) return;
-    setIsScanning(true);
-    const motion = motionRef.current.getState();
-    window.setTimeout(() => {
-      setIsScanning(false);
-      onScanLandmark({
-        gpsLat: motion.gpsLat,
-        gpsLng: motion.gpsLng,
-        playerPos: { x: motion.posX, z: motion.posZ },
-        analysis,
-      });
-    }, 650);
   };
 
   const activeCount = collectibles.filter((c) => !c.collected).length;
@@ -633,12 +524,12 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       {/* Simulated Himalayan Backdrop when camera is unavailable */}
       {cameraError && (
-        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center opacity-40">
-          <div className="w-72 h-72 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center opacity-50">
+          <div className="w-80 h-80 rounded-full bg-amber-400/10 blur-3xl" />
         </div>
       )}
 
-      {/* Three.js WebGL Overlay */}
+      {/* Drag-to-Look Layer */}
       <div
         ref={containerRef}
         onPointerDown={handlePointerDown}
@@ -646,30 +537,96 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
-      />
+      >
+        {/* Crisp, Larger 2D Collectible Sprites */}
+        {sprites.map((sp) => {
+          const style = KIND_STYLES[sp.kind];
+          return (
+            <button
+              key={sp.id}
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                redeemItem(sp.id, sp.screenX, sp.screenY);
+              }}
+              style={{
+                left: sp.screenX,
+                top: sp.screenY,
+                width: sp.sizePx,
+                height: sp.sizePx,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className={`absolute z-10 rounded-2xl border-2 ${style.ring} ${style.glow} bg-slate-950/75 p-1.5 flex flex-col items-center justify-center transition-transform hover:scale-110 active:scale-90 ${
+                sp.isPulling ? 'animate-pulse scale-110' : ''
+              }`}
+            >
+              <img
+                src={ASSET_IMAGES[sp.kind]}
+                alt={style.label}
+                className="w-full h-full object-cover rounded-xl pointer-events-none"
+              />
+              <span className="absolute -bottom-2.5 px-2 py-0.5 rounded-full bg-slate-950/90 border border-slate-700 text-[10px] font-bold text-white whitespace-nowrap shadow">
+                {style.label} • {sp.distanceM.toFixed(1)}m
+              </span>
+            </button>
+          );
+        })}
 
-      {/* Scan Sweep Overlay */}
-      {isScanning && (
-        <div className="absolute inset-0 pointer-events-none z-20 flex items-center justify-center">
-          <div className="w-64 h-64 rounded-full border-2 border-emerald-400/80 animate-ping" />
-        </div>
-      )}
+        {/* Radial Burst Effects on Redemption */}
+        {bursts.map((b) => (
+          <div
+            key={b.id}
+            style={{
+              left: b.x,
+              top: b.y,
+              borderColor: b.color,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="absolute z-20 w-24 h-24 rounded-full border-4 animate-ping pointer-events-none"
+          />
+        ))}
+      </div>
 
-      {/* Pedometer & Indoor/GPS Status Pill */}
-      <div className="absolute top-16 left-3 sm:left-4 z-20 flex items-center gap-1.5">
+      {/* Top-Left Controls: Tea Mood + Desktop GPS Simulator */}
+      <div className="absolute top-16 left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={() => motionRef.current.triggerManualStep()}
-          title="Pedometer step count (tap to add a manual step)"
-          className="hud-glass rounded-full px-3 py-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800/80 transition"
+          onClick={() => onOpenTeaMood(gpsCoords)}
+          className="hud-glass rounded-full px-3 py-1.5 flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 transition shadow-lg"
         >
-          <Footprints className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{steps} steps</span>
-          <span className="text-slate-400">•</span>
-          <span className={isIndoorMode ? 'text-amber-300' : 'text-sky-300'}>
-            {isIndoorMode ? 'Indoor/Pedometer' : 'GPS'}
-          </span>
+          <Coffee className="w-3.5 h-3.5" />
+          <span>Tea Mood</span>
         </button>
+
+        <div className="hud-glass rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-slate-200">
+          <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <select
+            value={simId}
+            onChange={(e) => handleSimulatorChange(e.target.value)}
+            aria-label="GPS Location Simulator"
+            className="bg-transparent text-[11px] text-slate-100 focus:outline-none cursor-pointer max-w-[155px]"
+          >
+            <option value="" className="bg-slate-900">
+              GPS: Live Device
+            </option>
+            <optgroup label="DHR Gateway Stations" className="bg-slate-900">
+              {DHR_STATIONS.map((s) => (
+                <option key={s.id} value={s.id} className="bg-slate-900">
+                  Sim: {s.name}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Darjeeling Sites" className="bg-slate-900">
+              {DARJEELING_SITES.map((s) => (
+                <option key={s.id} value={s.id} className="bg-slate-900">
+                  Sim: {s.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+
         {(analysis?.hasStairs || analysis?.hasDoorway) && (
           <span className="hud-glass rounded-full px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
             {analysis.hasStairs ? 'Stairs Detected' : 'Doorway Detected'}
@@ -677,9 +634,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         )}
       </div>
 
-      {/* Obstruction / Dark Void Warning Banner */}
+      {/* Obstruction Warning */}
       {analysis?.isObstructed && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[90%] hud-glass rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-amber-300 text-xs sm:text-sm shadow-lg">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[90%] hud-glass rounded-xl px-4 py-2 flex items-center gap-2 text-amber-300 text-xs shadow-lg">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{analysis.obstructionReason}</span>
         </div>
@@ -687,37 +644,49 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       {/* Camera Fallback Notice */}
       {cameraError && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
           <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            {cameraError} Drag to look, walk (WASD) or tap items to collect!
+            {cameraError} Drag to look, use WASD or tap sprites to collect!
           </span>
         </div>
       )}
 
-      {/* Scan Area / Landmark Button (Bottom-Left) */}
+      {/* Bottom-Left: GPS-Gated Landmark / Station Scanner */}
+      <div className="absolute bottom-24 left-4 sm:bottom-5 sm:left-5 z-30">
+        {nearbyTarget ? (
+          <button
+            type="button"
+            onClick={() => onOpenScanner(nearbyTarget)}
+            className="hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-emerald-300 border border-emerald-400/50 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
+          >
+            <Radar className="w-4 h-4 animate-pulse" />
+            <span>
+              Scan {nearbyTarget.kind === 'station' ? 'Station' : 'Site'}
+            </span>
+          </button>
+        ) : (
+          <div
+            title="Walk to one of the 10 Darjeeling sites or Sukna/Tindharia/Kurseong station (or use the GPS Simulator) to unlock Scan"
+            className="hud-glass px-3 py-2 rounded-2xl flex items-center gap-1.5 text-[11px] text-slate-400 opacity-75"
+          >
+            <Radar className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Scan (GPS at Site/Station)</span>
+            <span className="sm:hidden">Scan Locked</span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom-Right: Step Forward (+2m) */}
       <button
         type="button"
-        onClick={handleScanClick}
-        disabled={isScanning}
-        className="absolute bottom-24 left-4 sm:bottom-5 sm:left-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-emerald-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl disabled:opacity-60"
+        onClick={() => motionRef.current.stepForward(2)}
+        title="Walk 2 meters forward (or use WASD / Arrow keys)"
+        className="absolute bottom-24 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
       >
-        <Radar className={`w-4 h-4 ${isScanning ? 'animate-spin' : ''}`} />
-        <span>{isScanning ? 'Scanning...' : 'Scan Area / Landmark'}</span>
+        <Footprints className="w-4 h-4" />
+        <span>Step Forward (+2m)</span>
       </button>
-
-      {/* Desktop Walk Simulation: Step Forward (+2m) (Bottom-Right) */}
-      {travelMode === 'walking' && (
-        <button
-          type="button"
-          onClick={() => motionRef.current.stepForward(2)}
-          title="Simulate walking 2 meters forward (or use WASD / Arrow keys)"
-          className="absolute bottom-24 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
-        >
-          <Footprints className="w-4 h-4" />
-          <span>Step Forward (+2m)</span>
-        </button>
-      )}
 
       {/* Respawn helper when all nearby items are collected */}
       {activeCount === 0 && (
@@ -729,7 +698,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 hud-glass px-5 py-3 rounded-full flex items-center gap-2 text-sm font-semibold text-amber-300 hover:bg-slate-800/80 transition"
         >
           <Sparkles className="w-4 h-4" />
-          Scan Area for More Collectibles
+          Spawn Nearby Collectibles
         </button>
       )}
     </div>

@@ -6,10 +6,10 @@ import {
   SpawnedCollectible,
 } from '../types/game';
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ~137.508 deg
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const TEN_MIN_MS = 10 * 60 * 1000;
-const MAX_SPAWNS_PER_10_MIN = 20;
-const MIN_POISSON_DIST = 1.5;
+const MAX_SPAWNS_PER_10_MIN = 28;
+const MIN_POISSON_DIST = 1.45;
 
 export class SpatialSpawner {
   private spawnTimestamps: number[] = [];
@@ -21,22 +21,17 @@ export class SpatialSpawner {
     );
   }
 
-  canSpawn(now = Date.now()): boolean {
-    this.pruneOldTimestamps(now);
-    return this.spawnTimestamps.length < MAX_SPAWNS_PER_10_MIN;
-  }
-
   /**
    * Generates a batch of organically placed collectibles relative to playerPos,
-   * adapting to detected stairs, doorways, or open sky/ground zones.
+   * adapting to detected stairs, doorways, and Boost (45s Scroll & Cube rate increase).
    */
   spawnBatch(
     existing: SpawnedCollectible[],
-    unlockedScrollIds: string[],
     collectedPuzzlePieces: number[],
-    count = 6,
+    count = 7,
     playerPos: { x: number; z: number } = { x: 0, z: 0 },
-    sceneAnalysis?: SceneAnalysis | null
+    sceneAnalysis?: SceneAnalysis | null,
+    boostActive = false
   ): SpawnedCollectible[] {
     const now = Date.now();
     this.pruneOldTimestamps(now);
@@ -50,7 +45,7 @@ export class SpatialSpawner {
     for (let i = 0; i < count; i++) {
       if (this.spawnTimestamps.length >= MAX_SPAWNS_PER_10_MIN) break;
 
-      const kind = this.pickKind(unlockedScrollIds, collectedPuzzlePieces);
+      const kind = this.pickKind(collectedPuzzlePieces, boostActive);
       let zone: SceneZone =
         kind === 'scroll' || kind === 'boost'
           ? 'sky'
@@ -63,18 +58,18 @@ export class SpatialSpawner {
       if (sceneAnalysis?.hasStairs && stairStepsPlaced < 3) {
         zone = 'stairs';
         pos = {
-          x: playerPos.x + (stairStepsPlaced - 1) * 0.2,
-          y: -0.35 + stairStepsPlaced * 0.28,
-          z: playerPos.z - (1.8 + stairStepsPlaced * 0.7),
+          x: playerPos.x + (stairStepsPlaced - 1) * 0.25,
+          y: -0.25 + stairStepsPlaced * 0.28,
+          z: playerPos.z - (2.1 + stairStepsPlaced * 0.7),
         };
         stairStepsPlaced++;
       } else if (sceneAnalysis?.hasDoorway && !doorwayPlaced) {
         zone = 'doorway';
         const sideMult = sceneAnalysis.doorSide === 'left' ? -1 : 1;
         pos = {
-          x: playerPos.x + sideMult * 1.05,
+          x: playerPos.x + sideMult * 1.1,
           y: 0.05,
-          z: playerPos.z - 2.5,
+          z: playerPos.z - 2.6,
         };
         doorwayPlaced = true;
       } else {
@@ -113,17 +108,25 @@ export class SpatialSpawner {
   }
 
   private pickKind(
-    unlockedScrollIds: string[],
-    collectedPuzzlePieces: number[]
+    collectedPuzzlePieces: number[],
+    boostActive: boolean
   ): CollectibleKind {
     const roll = Math.random();
-    if (roll < 0.28) return 'coin';
-    if (roll < 0.52) return 'exp';
-    if (roll < 0.64) return 'boost';
-    if (roll < 0.78 && collectedPuzzlePieces.length < 9) return 'puzzle';
-    if (roll < 0.9) return 'cube';
-    if (unlockedScrollIds.length < DARJEELING_SITES.length) return 'scroll';
-    return 'coin';
+    if (boostActive) {
+      // Boost (45s) significantly increases Scroll & Mystery Cube spawn probability
+      if (roll < 0.34) return 'scroll';
+      if (roll < 0.66) return 'cube';
+      if (roll < 0.78 && collectedPuzzlePieces.length < 9) return 'puzzle';
+      if (roll < 0.9) return 'coin';
+      return 'exp';
+    }
+
+    if (roll < 0.24) return 'coin';
+    if (roll < 0.44) return 'exp';
+    if (roll < 0.56) return 'boost';
+    if (roll < 0.72 && collectedPuzzlePieces.length < 9) return 'puzzle';
+    if (roll < 0.86) return 'cube';
+    return 'scroll';
   }
 
   private pickMissingPuzzleIndex(collected: number[]): number {
@@ -145,12 +148,13 @@ export class SpatialSpawner {
       const radius = 2.4 + Math.sqrt((idx % 9) + 1) * 0.85;
       const x = playerPos.x + Math.cos(angle) * radius;
       const z = playerPos.z + Math.sin(angle) * radius;
+      // Keep vertical y within comfortable HUD-safe horizon (-0.45m .. +0.75m)
       const y =
         zone === 'sky'
-          ? 0.7 + Math.random() * 0.65
+          ? 0.45 + Math.random() * 0.35
           : zone === 'ground'
-          ? -0.6 + Math.random() * 0.32
-          : -0.1 + Math.random() * 0.55;
+          ? -0.45 + Math.random() * 0.25
+          : -0.1 + Math.random() * 0.4;
 
       const tooClose = others.some((o) => {
         const dx = o.position.x - x;

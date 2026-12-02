@@ -6,8 +6,6 @@ export type CollectibleKind =
   | 'cube'
   | 'scroll';
 
-export type TravelMode = 'walking' | 'train';
-
 export type SceneZone = 'sky' | 'ground' | 'air' | 'stairs' | 'doorway';
 
 export interface SceneAnalysis {
@@ -24,56 +22,86 @@ export interface SceneAnalysis {
   timestamp: number;
 }
 
+export interface ArchivalPage {
+  pageNumber: number;
+  title: string;
+  era: string;
+  blNote: string;
+  fact: string;
+  referenceUrl: string;
+}
+
 export interface DarjeelingSite {
   id: string;
   name: string;
   elevation: string;
   coordinates: { lat: number; lng: number };
+  radiusMeters: number;
   category:
     | 'Heritage'
     | 'Viewpoint'
     | 'Monastery'
     | 'Tea Estate'
     | 'Nature'
-    | 'Station';
+    | 'Railway';
   history: string;
   riddle: string;
   riddleHint: string;
   answer: string;
   options: string[];
   accentColor: string;
-  /** SVG data URL or gradient fallback if no external image is available */
   fallbackVisual: string;
+  archivalPages: ArchivalPage[];
+}
+
+export interface GatewayStation {
+  id: string;
+  name: string;
+  elevation: string;
+  coordinates: { lat: number; lng: number };
+  radiusMeters: number;
+  summary: string;
+  mechanics: string;
+  trivia: string;
+  milestones: string[];
+  accentColor: string;
+  fallbackVisual: string;
+}
+
+export interface VintagePuzzle {
+  id: string;
+  title: string;
+  year: string;
+  caption: string;
+  pieceLabels: string[];
+  imageUrl: string;
 }
 
 export interface SpawnedCollectible {
   id: string;
   kind: CollectibleKind;
   zone: SceneZone;
-  /** World-space position relative to anchor */
   position: { x: number; y: number; z: number };
-  /** 0..8 for puzzle pieces, siteId for scroll/cube */
   payloadIndex?: number;
   siteId?: string;
   createdAt: number;
   collected: boolean;
 }
 
-export interface PuzzleState {
-  /** Which of the 9 pieces (0..8) the player has collected */
+export interface SinglePuzzleProgress {
   collectedPieces: number[];
-  /** Board slots 0..8 -> piece index (0..8) or null if empty */
   boardSlots: (number | null)[];
-  completedCount: number;
+  completed: boolean;
 }
 
-export interface PlayHistoryEntry {
+export interface PlaySessionRecord {
   id: string;
   timestamp: number;
-  type: 'collect' | 'scan' | 'unlock' | 'riddle' | 'puzzle' | 'account';
-  title: string;
-  expDelta?: number;
-  coinsDelta?: number;
+  locationName: string;
+  itemsClaimed: number;
+  expEarned: number;
+  coinsEarned: number;
+  summary: string;
 }
 
 export interface PlayerState {
@@ -82,11 +110,15 @@ export interface PlayerState {
   exp: number;
   coins: number;
   boostUntil: number | null;
-  unlockedScrollIds: string[];
+  /** Map of siteId -> unlocked page numbers (1..10) */
+  unlockedPagesBySite: Record<string, number[]>;
+  /** Visited/scanned site or station IDs */
+  scannedLocationIds: string[];
   solvedRiddleSiteIds: string[];
-  puzzle: PuzzleState;
-  travelMode: TravelMode;
-  playHistory: PlayHistoryEntry[];
+  /** 9 separate vintage puzzles keyed by puzzleId */
+  puzzles: Record<string, SinglePuzzleProgress>;
+  activePuzzleId: string;
+  playHistory: PlaySessionRecord[];
 }
 
 export interface LeaderboardEntry {
@@ -94,6 +126,6 @@ export interface LeaderboardEntry {
   name: string;
   exp: number;
   coins: number;
-  scrolls: number;
+  pages: number;
   isSelf?: boolean;
 }

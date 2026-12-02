@@ -19,9 +19,9 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
   const handleSubmit = (option: string) => {
     setSelected(option);
     const isCorrect = option === site.answer;
-    setTimeout(() => {
+    window.setTimeout(() => {
       onSolve(site.id, isCorrect);
-    }, 650);
+    }, 550);
   };
 
   return (
@@ -34,14 +34,16 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
             className="w-full h-full object-cover"
           />
           <button
+            type="button"
             onClick={onClose}
-            className="absolute top-3 right-3 p-1.5 rounded-full bg-slate-950/70 text-white hover:bg-slate-900"
+            aria-label="Close Riddle Cube"
+            className="absolute top-3 right-3 p-1.5 rounded-full bg-slate-950/75 text-white hover:bg-slate-900"
           >
             <X className="w-4 h-4" />
           </button>
-          <div className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-full bg-slate-950/75 text-[11px] font-semibold text-amber-300 flex items-center gap-1">
+          <div className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-full bg-slate-950/80 text-[11px] font-semibold text-amber-300 flex items-center gap-1">
             <Sparkles className="w-3 h-3" />
-            Darjeeling Riddle Cube
+            Mystery Riddle Cube
           </div>
         </div>
 
@@ -51,6 +53,7 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
           </p>
 
           <button
+            type="button"
             onClick={() => setShowHint((v) => !v)}
             className="text-xs text-amber-300 hover:text-amber-200 flex items-center gap-1 mb-3"
           >
@@ -65,6 +68,7 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
               return (
                 <button
                   key={opt}
+                  type="button"
                   disabled={selected !== null}
                   onClick={() => handleSubmit(opt)}
                   className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium border transition ${

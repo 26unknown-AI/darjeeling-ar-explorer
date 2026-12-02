@@ -1,134 +1,134 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ARViewport } from './components/ARViewport';
+import { ARViewport, NearbyTarget } from './components/ARViewport';
+import { AuthGateModal } from './components/AuthGateModal';
 import { BlindPuzzleModal } from './components/BlindPuzzleModal';
 import { HUDDock } from './components/HUDDock';
 import { HUDTopBar } from './components/HUDTopBar';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { RiddleCubeModal } from './components/RiddleCubeModal';
+import { ScannerModal } from './components/ScannerModal';
 import {
-  SCROLL_UNLOCK_COINS,
-  SCROLL_UNLOCK_EXP,
+  PAGE_UNLOCK_COINS,
+  PAGE_UNLOCK_EXP,
   ScrollJournalModal,
 } from './components/ScrollJournalModal';
+import { TeaMoodModal } from './components/TeaMoodModal';
 import { DARJEELING_SITES } from './data/darjeelingSites';
+import { VINTAGE_PUZZLES } from './data/vintagePuzzles';
 import { SpatialSpawner } from './engine/spatialSpawner';
 import {
   AuthSession,
+  clearLegacyStorage,
   getSavedSession,
+  PLAYER_STORAGE_KEY,
   syncAccountState,
 } from './services/accountDb';
 import {
   DarjeelingSite,
   PlayerState,
-  PlayHistoryEntry,
+  PlaySessionRecord,
   SceneAnalysis,
+  SinglePuzzleProgress,
   SpawnedCollectible,
-  TravelMode,
 } from './types/game';
 
-const STORAGE_KEY = 'darjeeling_ar_player_v1';
+clearLegacyStorage();
 
-const DEFAULT_PLAYER: PlayerState = {
-  name: 'HimalayanScout',
-  avatarColor: '#facc15',
-  exp: 0,
-  coins: 0,
-  boostUntil: null,
-  unlockedScrollIds: [],
-  solvedRiddleSiteIds: [],
-  puzzle: {
-    collectedPieces: [],
-    boardSlots: Array(9).fill(null),
-    completedCount: 0,
-  },
-  travelMode: 'walking',
-  playHistory: [],
-};
-
-function loadPlayerState(): PlayerState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PLAYER;
-    const parsed = JSON.parse(raw) as Partial<PlayerState>;
-    return {
-      ...DEFAULT_PLAYER,
-      ...parsed,
-      puzzle: {
-        ...DEFAULT_PLAYER.puzzle,
-        ...(parsed.puzzle ?? {}),
-      },
-      playHistory: Array.isArray(parsed.playHistory) ? parsed.playHistory : [],
+function createInitialPuzzles(): Record<string, SinglePuzzleProgress> {
+  const map: Record<string, SinglePuzzleProgress> = {};
+  VINTAGE_PUZZLES.forEach((vp) => {
+    map[vp.id] = {
+      collectedPieces: [],
+      boardSlots: Array(9).fill(null),
+      completed: false,
     };
-  } catch {
-    return DEFAULT_PLAYER;
-  }
+  });
+  return map;
 }
 
-function makeHistoryEntry(
-  type: PlayHistoryEntry['type'],
-  title: string,
-  expDelta?: number,
-  coinsDelta?: number
-): PlayHistoryEntry {
+function createFreshPlayer(name = 'Explorer'): PlayerState {
   return {
-    id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: Date.now(),
-    type,
-    title,
-    expDelta,
-    coinsDelta,
+    name,
+    avatarColor: '#facc15',
+    exp: 0,
+    coins: 0,
+    boostUntil: null,
+    unlockedPagesBySite: {},
+    scannedLocationIds: [],
+    solvedRiddleSiteIds: [],
+    puzzles: createInitialPuzzles(),
+    activePuzzleId: VINTAGE_PUZZLES[0].id,
+    playHistory: [],
   };
 }
 
-function findNearestSite(
-  lat: number | null,
-  lng: number | null,
-  unlockedIds: string[]
-): DarjeelingSite {
-  if (lat !== null && lng !== null) {
-    let best = DARJEELING_SITES[0];
-    let bestDist = Infinity;
-    for (const site of DARJEELING_SITES) {
-      const d = Math.hypot(
-        site.coordinates.lat - lat,
-        site.coordinates.lng - lng
-      );
-      if (d < bestDist) {
-        bestDist = d;
-        best = site;
-      }
-    }
-    return best;
+function loadPlayerState(): PlayerState {
+  try {
+    const raw = localStorage.getItem(PLAYER_STORAGE_KEY);
+    if (!raw) return createFreshPlayer();
+    const parsed = JSON.parse(raw) as Partial<PlayerState>;
+    return {
+      ...createFreshPlayer(parsed.name),
+      ...parsed,
+      puzzles: {
+        ...createInitialPuzzles(),
+        ...(parsed.puzzles ?? {}),
+      },
+      unlockedPagesBySite: parsed.unlockedPagesBySite ?? {},
+      scannedLocationIds: Array.isArray(parsed.scannedLocationIds)
+        ? parsed.scannedLocationIds
+        : [],
+      playHistory: Array.isArray(parsed.playHistory) ? parsed.playHistory : [],
+    };
+  } catch {
+    return createFreshPlayer();
   }
-  return (
-    DARJEELING_SITES.find((s) => !unlockedIds.includes(s.id)) ??
-    DARJEELING_SITES[0]
-  );
+}
+
+function makeSessionRecord(
+  locationName: string,
+  itemsClaimed: number,
+  expEarned: number,
+  coinsEarned: number,
+  summary: string
+): PlaySessionRecord {
+  return {
+    id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: Date.now(),
+    locationName,
+    itemsClaimed,
+    expEarned,
+    coinsEarned,
+    summary,
+  };
 }
 
 export function App() {
-  const [player, setPlayer] = useState<PlayerState>(loadPlayerState);
   const [session, setSession] = useState<AuthSession | null>(getSavedSession);
+  const [player, setPlayer] = useState<PlayerState>(loadPlayerState);
   const [collectibles, setCollectibles] = useState<SpawnedCollectible[]>([]);
   const [activeModal, setActiveModal] = useState<
-    'puzzle' | 'scrolls' | 'leaderboard' | null
+    'puzzle' | 'scrolls' | 'account' | null
   >(null);
   const [activeRiddleSite, setActiveRiddleSite] =
     useState<DarjeelingSite | null>(null);
+  const [scannerTarget, setScannerTarget] = useState<NearbyTarget | null>(null);
+  const [teaMoodCoords, setTeaMoodCoords] = useState<{
+    lat: number | null;
+    lng: number | null;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
 
-  // Persist player state & sync to account DB
   useEffect(() => {
+    if (!session) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(player));
+      localStorage.setItem(PLAYER_STORAGE_KEY, JSON.stringify(player));
     } catch {
       // Ignore storage quota errors
     }
-    if (session) {
-      syncAccountState(session, player, player.playHistory[0]);
-    }
+    syncAccountState(session, player, player.playHistory[0]);
   }, [player, session]);
 
   const showToast = useCallback((msg: string) => {
@@ -138,31 +138,39 @@ export function App() {
     }, 2800);
   }, []);
 
+  const activePuzzle = player.puzzles[player.activePuzzleId] ?? {
+    collectedPieces: [],
+    boardSlots: Array(9).fill(null),
+    completed: false,
+  };
+
   const spawnMore = useCallback(
     (
       playerPos: { x: number; z: number } = { x: 0, z: 0 },
       analysis: SceneAnalysis | null = null
     ) => {
+      const boostActive =
+        player.boostUntil !== null && player.boostUntil > Date.now();
       setCollectibles((prev) => {
         const batch = spawnerRef.current.spawnBatch(
           prev,
-          player.unlockedScrollIds,
-          player.puzzle.collectedPieces,
+          activePuzzle.collectedPieces,
           7,
           playerPos,
-          analysis
+          analysis,
+          boostActive
         );
         return [...prev.filter((c) => !c.collected), ...batch];
       });
     },
-    [player.puzzle.collectedPieces, player.unlockedScrollIds]
+    [activePuzzle.collectedPieces, player.boostUntil]
   );
 
   useEffect(() => {
-    if (collectibles.length === 0) {
+    if (session && collectibles.length === 0) {
       spawnMore();
     }
-  }, [collectibles.length, spawnMore]);
+  }, [session, collectibles.length, spawnMore]);
 
   // Refresh boost timer HUD every second when active
   const [, setTick] = useState(0);
@@ -190,7 +198,7 @@ export function App() {
             coins: p.coins + coinsGain,
             exp: p.exp + expGain,
             playHistory: [
-              makeHistoryEntry('collect', 'Collected Darjeeling Coin', expGain, coinsGain),
+              makeSessionRecord('AR Field', 1, expGain, coinsGain, 'Collected Darjeeling Coin'),
               ...p.playHistory.slice(0, 49),
             ],
           }));
@@ -205,7 +213,7 @@ export function App() {
             exp: p.exp + expGain,
             coins: p.coins + coinsGain,
             playHistory: [
-              makeHistoryEntry('collect', 'Collected Explorer Orb', expGain, coinsGain),
+              makeSessionRecord('AR Field', 1, expGain, coinsGain, 'Collected EXP Orb'),
               ...p.playHistory.slice(0, 49),
             ],
           }));
@@ -219,72 +227,116 @@ export function App() {
             ...p,
             exp: p.exp + expGain,
             coins: p.coins + coinsGain,
-            boostUntil: Date.now() + 60_000,
+            boostUntil: Date.now() + 45_000,
             playHistory: [
-              makeHistoryEntry('collect', 'Activated 2x Himalayan Boost', expGain, coinsGain),
+              makeSessionRecord(
+                'AR Field',
+                1,
+                expGain,
+                coinsGain,
+                'Activated 45s Scroll & Cube Boost'
+              ),
               ...p.playHistory.slice(0, 49),
             ],
           }));
-          showToast(`2x Boost! +${expGain} EXP • +${coinsGain} Coins`);
+          showToast(`45s Scroll & Cube Boost! +${expGain} EXP`);
           break;
         }
         case 'puzzle': {
-          const pieceIdx = item.payloadIndex ?? 0;
           const expGain = 20 * mult;
           const coinsGain = 10 * mult;
           setPlayer((p) => {
-            const already = p.puzzle.collectedPieces.includes(pieceIdx);
+            const targetPuzzleId =
+              VINTAGE_PUZZLES.find(
+                (vp) => (p.puzzles[vp.id]?.collectedPieces.length ?? 0) < 9
+              )?.id ?? p.activePuzzleId;
+            const cur = p.puzzles[targetPuzzleId] ?? {
+              collectedPieces: [],
+              boardSlots: Array(9).fill(null),
+              completed: false,
+            };
+            const missing = Array.from({ length: 9 }, (_, i) => i).filter(
+              (i) => !cur.collectedPieces.includes(i)
+            );
+            const pieceIdx =
+              missing.length > 0
+                ? missing[Math.floor(Math.random() * missing.length)]
+                : item.payloadIndex ?? 0;
+            const already = cur.collectedPieces.includes(pieceIdx);
+            const nextPuzzle: SinglePuzzleProgress = already
+              ? cur
+              : {
+                  ...cur,
+                  collectedPieces: [...cur.collectedPieces, pieceIdx],
+                };
             return {
               ...p,
               exp: p.exp + expGain,
-              coins: p.coins + (already ? 15 * mult : coinsGain),
-              puzzle: already
-                ? p.puzzle
-                : {
-                    ...p.puzzle,
-                    collectedPieces: [...p.puzzle.collectedPieces, pieceIdx],
-                  },
+              coins: p.coins + coinsGain,
+              activePuzzleId: targetPuzzleId,
+              puzzles: { ...p.puzzles, [targetPuzzleId]: nextPuzzle },
               playHistory: [
-                makeHistoryEntry(
-                  'collect',
-                  `Collected Puzzle Piece #${pieceIdx + 1}`,
+                makeSessionRecord(
+                  'AR Field',
+                  1,
                   expGain,
-                  already ? 15 * mult : coinsGain
+                  coinsGain,
+                  `Found Vintage Puzzle Fragment #${pieceIdx + 1}`
                 ),
                 ...p.playHistory.slice(0, 49),
               ],
             };
           });
-          showToast(`Puzzle Piece #${pieceIdx + 1}! +${expGain} EXP • +${coinsGain} Coins`);
+          showToast(`Vintage Puzzle Piece! +${expGain} EXP • +${coinsGain} Coins`);
           break;
         }
         case 'scroll': {
           const site =
             DARJEELING_SITES.find((s) => s.id === item.siteId) ??
-            DARJEELING_SITES[0];
-          const expGain = 60 * mult;
-          const coinsGain = 20 * mult;
+            DARJEELING_SITES[
+              Math.floor(Math.random() * DARJEELING_SITES.length)
+            ];
+          const expGain = 45 * mult;
+          const coinsGain = 15 * mult;
+
           setPlayer((p) => {
-            const already = p.unlockedScrollIds.includes(site.id);
+            const unlocked = p.unlockedPagesBySite[site.id] ?? [];
+            const lockedPages = Array.from({ length: 10 }, (_, i) => i + 1).filter(
+              (n) => !unlocked.includes(n)
+            );
+            const chosenPage =
+              lockedPages.length > 0
+                ? lockedPages[Math.floor(Math.random() * lockedPages.length)]
+                : null;
+
+            const nextMap =
+              chosenPage !== null
+                ? {
+                    ...p.unlockedPagesBySite,
+                    [site.id]: [...unlocked, chosenPage],
+                  }
+                : p.unlockedPagesBySite;
+
             return {
               ...p,
-              exp: p.exp + (already ? 15 * mult : expGain),
+              exp: p.exp + expGain,
               coins: p.coins + coinsGain,
-              unlockedScrollIds: already
-                ? p.unlockedScrollIds
-                : [...p.unlockedScrollIds, site.id],
+              unlockedPagesBySite: nextMap,
               playHistory: [
-                makeHistoryEntry(
-                  'collect',
-                  `Scroll Unlocked: ${site.name}`,
-                  already ? 15 * mult : expGain,
-                  coinsGain
+                makeSessionRecord(
+                  site.name,
+                  1,
+                  expGain,
+                  coinsGain,
+                  chosenPage !== null
+                    ? `Unlocked ${site.name} Page ${chosenPage}/10`
+                    : `Collected Scroll (${site.name})`
                 ),
                 ...p.playHistory.slice(0, 49),
               ],
             };
           });
-          showToast(`Scroll Unlocked: ${site.name}! +${expGain} EXP`);
+          showToast(`Archival Scroll: ${site.name}! +${expGain} EXP`);
           break;
         }
         case 'cube': {
@@ -298,11 +350,17 @@ export function App() {
             exp: p.exp + expGain,
             coins: p.coins + coinsGain,
             playHistory: [
-              makeHistoryEntry('collect', `Found Riddle Cube (${site.name})`, expGain, coinsGain),
+              makeSessionRecord(
+                site.name,
+                1,
+                expGain,
+                coinsGain,
+                `Found Mystery Cube (${site.name})`
+              ),
               ...p.playHistory.slice(0, 49),
             ],
           }));
-          showToast(`Riddle Cube! +${expGain} EXP • +${coinsGain} Coins`);
+          showToast(`Mystery Cube! +${expGain} EXP • +${coinsGain} Coins`);
           setActiveRiddleSite(site);
           break;
         }
@@ -311,211 +369,270 @@ export function App() {
     [player.boostUntil, showToast]
   );
 
-  const handleScanLandmark = useCallback(
-    ({
-      gpsLat,
-      gpsLng,
-      playerPos,
-      analysis,
-    }: {
-      gpsLat: number | null;
-      gpsLng: number | null;
-      playerPos: { x: number; z: number };
-      analysis: SceneAnalysis | null;
-    }) => {
-      const site = findNearestSite(gpsLat, gpsLng, player.unlockedScrollIds);
-      const already = player.unlockedScrollIds.includes(site.id);
-      const expGain = already ? 20 : 50;
-      const coinsGain = already ? 10 : 25;
+  const handleClaimScan = (target: NearbyTarget) => {
+    const id = target.data.id;
+    const already = player.scannedLocationIds.includes(id);
+    const expGain = already ? 25 : 75;
+    const coinsGain = already ? 15 : 40;
 
-      setPlayer((p) => ({
+    setPlayer((p) => ({
+      ...p,
+      exp: p.exp + expGain,
+      coins: p.coins + coinsGain,
+      scannedLocationIds: already
+        ? p.scannedLocationIds
+        : [...p.scannedLocationIds, id],
+      playHistory: [
+        makeSessionRecord(
+          target.data.name,
+          1,
+          expGain,
+          coinsGain,
+          `Scanned ${target.data.name}`
+        ),
+        ...p.playHistory.slice(0, 49),
+      ],
+    }));
+
+    setScannerTarget(null);
+    showToast(`Scanned ${target.data.name}! +${expGain} EXP • +${coinsGain} Coins`);
+  };
+
+  const handleUnlockPageWithCoins = (siteId: string, pageNumber: number) => {
+    const site = DARJEELING_SITES.find((s) => s.id === siteId);
+    if (!site) return;
+    setPlayer((p) => {
+      const existing = p.unlockedPagesBySite[siteId] ?? [];
+      if (p.coins < PAGE_UNLOCK_COINS || existing.includes(pageNumber)) return p;
+      return {
         ...p,
-        exp: p.exp + expGain,
-        coins: p.coins + coinsGain,
-        unlockedScrollIds: already
-          ? p.unlockedScrollIds
-          : [...p.unlockedScrollIds, site.id],
+        coins: p.coins - PAGE_UNLOCK_COINS,
+        unlockedPagesBySite: {
+          ...p.unlockedPagesBySite,
+          [siteId]: [...existing, pageNumber],
+        },
         playHistory: [
-          makeHistoryEntry(
-            'scan',
-            `Scanned Landmark: ${site.name}`,
-            expGain,
-            coinsGain
+          makeSessionRecord(
+            site.name,
+            1,
+            0,
+            0,
+            `Unlocked ${site.name} Page ${pageNumber}/10 (Coins)`
           ),
           ...p.playHistory.slice(0, 49),
         ],
-      }));
-
-      spawnMore(playerPos, analysis);
-      showToast(
-        already
-          ? `Scanned ${site.name} (+${expGain} EXP, +${coinsGain} Coins)`
-          : `Landmark Discovered: ${site.name}! (+${expGain} EXP)`
-      );
-    },
-    [player.unlockedScrollIds, showToast, spawnMore]
-  );
-
-  const handleUnlockScrollWithCoins = (siteId: string) => {
-    const site = DARJEELING_SITES.find((s) => s.id === siteId);
-    if (!site) return;
-    setPlayer((p) => {
-      if (p.coins < SCROLL_UNLOCK_COINS || p.unlockedScrollIds.includes(siteId)) {
-        return p;
-      }
-      return {
-        ...p,
-        coins: p.coins - SCROLL_UNLOCK_COINS,
-        unlockedScrollIds: [...p.unlockedScrollIds, siteId],
-        playHistory: [
-          makeHistoryEntry('unlock', `Unlocked Scroll (${site.name}) via Coins`),
-          ...p.playHistory.slice(0, 49),
-        ],
       };
     });
-    showToast(`Unlocked ${site.name} with ${SCROLL_UNLOCK_COINS} Coins!`);
+    showToast(`Unlocked Page ${pageNumber}/10 with ${PAGE_UNLOCK_COINS} Coins!`);
   };
 
-  const handleUnlockScrollWithExp = (siteId: string) => {
+  const handleUnlockPageWithExp = (siteId: string, pageNumber: number) => {
     const site = DARJEELING_SITES.find((s) => s.id === siteId);
     if (!site) return;
     setPlayer((p) => {
-      if (p.exp < SCROLL_UNLOCK_EXP || p.unlockedScrollIds.includes(siteId)) {
-        return p;
-      }
+      const existing = p.unlockedPagesBySite[siteId] ?? [];
+      if (p.exp < PAGE_UNLOCK_EXP || existing.includes(pageNumber)) return p;
       return {
         ...p,
-        exp: p.exp - SCROLL_UNLOCK_EXP,
-        unlockedScrollIds: [...p.unlockedScrollIds, siteId],
+        exp: p.exp - PAGE_UNLOCK_EXP,
+        unlockedPagesBySite: {
+          ...p.unlockedPagesBySite,
+          [siteId]: [...existing, pageNumber],
+        },
         playHistory: [
-          makeHistoryEntry('unlock', `Unlocked Scroll (${site.name}) via EXP`),
+          makeSessionRecord(
+            site.name,
+            1,
+            0,
+            0,
+            `Unlocked ${site.name} Page ${pageNumber}/10 (EXP)`
+          ),
           ...p.playHistory.slice(0, 49),
         ],
       };
     });
-    showToast(`Unlocked ${site.name} with ${SCROLL_UNLOCK_EXP} EXP!`);
+    showToast(`Unlocked Page ${pageNumber}/10 with ${PAGE_UNLOCK_EXP} EXP!`);
   };
 
   const handleSolveRiddle = (siteId: string, correct: boolean) => {
     setActiveRiddleSite(null);
     const siteName =
-      DARJEELING_SITES.find((s) => s.id === siteId)?.name ?? 'Darjeeling Site';
-    if (correct) {
-      setPlayer((p) => ({
-        ...p,
-        exp: p.exp + 80,
-        coins: p.coins + 30,
-        solvedRiddleSiteIds: p.solvedRiddleSiteIds.includes(siteId)
-          ? p.solvedRiddleSiteIds
-          : [...p.solvedRiddleSiteIds, siteId],
-        playHistory: [
-          makeHistoryEntry('riddle', `Solved Riddle: ${siteName}`, 80, 30),
-          ...p.playHistory.slice(0, 49),
-        ],
-      }));
-      showToast('Correct! +80 EXP & +30 Coins');
-    } else {
-      setPlayer((p) => ({
-        ...p,
-        exp: p.exp + 10,
-        playHistory: [
-          makeHistoryEntry('riddle', `Attempted Riddle: ${siteName}`, 10, 0),
-          ...p.playHistory.slice(0, 49),
-        ],
-      }));
-      showToast('Good try! +10 EXP');
-    }
+      DARJEELING_SITES.find((s) => s.id === siteId)?.name ?? 'Darjeeling';
+    const expGain = correct ? 80 : 15;
+    const coinsGain = correct ? 30 : 5;
+    setPlayer((p) => ({
+      ...p,
+      exp: p.exp + expGain,
+      coins: p.coins + coinsGain,
+      solvedRiddleSiteIds:
+        correct && !p.solvedRiddleSiteIds.includes(siteId)
+          ? [...p.solvedRiddleSiteIds, siteId]
+          : p.solvedRiddleSiteIds,
+      playHistory: [
+        makeSessionRecord(
+          siteName,
+          1,
+          expGain,
+          coinsGain,
+          correct ? `Solved Riddle: ${siteName}` : `Explored Riddle: ${siteName}`
+        ),
+        ...p.playHistory.slice(0, 49),
+      ],
+    }));
+    showToast(
+      correct
+        ? `Correct! +${expGain} EXP • +${coinsGain} Coins`
+        : `Riddle Bonus! +${expGain} EXP • +${coinsGain} Coins`
+    );
   };
 
-  const handlePlacePuzzlePiece = (slotIndex: number, pieceIndex: number) => {
+  const handleCloseRiddle = () => {
+    const siteName = activeRiddleSite?.name ?? 'Darjeeling';
+    setActiveRiddleSite(null);
+    setPlayer((p) => ({
+      ...p,
+      exp: p.exp + 10,
+      coins: p.coins + 5,
+      playHistory: [
+        makeSessionRecord(siteName, 1, 10, 5, `Inspected Cube (${siteName})`),
+        ...p.playHistory.slice(0, 49),
+      ],
+    }));
+    showToast('Cube Inspected! +10 EXP • +5 Coins');
+  };
+
+  const checkPuzzleCompletion = (
+    puzzleId: string,
+    nextSlots: (number | null)[],
+    prev: PlayerState
+  ): PlayerState => {
+    const cur = prev.puzzles[puzzleId];
+    const isNowSolved = nextSlots.every((val, idx) => val === idx);
+    const newlyCompleted = isNowSolved && !cur.completed;
+    return {
+      ...prev,
+      exp: newlyCompleted ? prev.exp + 150 : prev.exp,
+      coins: newlyCompleted ? prev.coins + 50 : prev.coins,
+      puzzles: {
+        ...prev.puzzles,
+        [puzzleId]: {
+          ...cur,
+          boardSlots: nextSlots,
+          completed: cur.completed || isNowSolved,
+        },
+      },
+      playHistory: newlyCompleted
+        ? [
+            makeSessionRecord(
+              'Vintage Puzzle Vault',
+              1,
+              150,
+              50,
+              `Restored Vintage Plate (${puzzleId})`
+            ),
+            ...prev.playHistory.slice(0, 49),
+          ]
+        : prev.playHistory,
+    };
+  };
+
+  const handlePlacePiece = (
+    puzzleId: string,
+    slotIndex: number,
+    pieceIndex: number
+  ) => {
     setPlayer((p) => {
-      const nextSlots = [...p.puzzle.boardSlots];
+      const cur = p.puzzles[puzzleId];
+      if (!cur) return p;
+      const nextSlots = [...cur.boardSlots];
       nextSlots[slotIndex] = pieceIndex;
-      const isNowSolved = nextSlots.every((val, idx) => val === idx);
+      return checkPuzzleCompletion(puzzleId, nextSlots, p);
+    });
+  };
+
+  const handleSwapSlots = (puzzleId: string, slotA: number, slotB: number) => {
+    setPlayer((p) => {
+      const cur = p.puzzles[puzzleId];
+      if (!cur) return p;
+      const nextSlots = [...cur.boardSlots];
+      const temp = nextSlots[slotA];
+      nextSlots[slotA] = nextSlots[slotB];
+      nextSlots[slotB] = temp;
+      return checkPuzzleCompletion(puzzleId, nextSlots, p);
+    });
+  };
+
+  const handleReturnToTray = (puzzleId: string, slotIndex: number) => {
+    setPlayer((p) => {
+      const cur = p.puzzles[puzzleId];
+      if (!cur) return p;
+      const nextSlots = [...cur.boardSlots];
+      nextSlots[slotIndex] = null;
       return {
         ...p,
-        exp: isNowSolved ? p.exp + 150 : p.exp,
-        coins: isNowSolved ? p.coins + 50 : p.coins,
-        puzzle: {
-          ...p.puzzle,
-          boardSlots: nextSlots,
-          completedCount: isNowSolved
-            ? p.puzzle.completedCount + 1
-            : p.puzzle.completedCount,
+        puzzles: {
+          ...p.puzzles,
+          [puzzleId]: { ...cur, boardSlots: nextSlots },
         },
-        playHistory: isNowSolved
-          ? [
-              makeHistoryEntry('puzzle', 'Completed Blind Darjeeling Puzzle', 150, 50),
-              ...p.playHistory.slice(0, 49),
-            ]
-          : p.playHistory,
       };
     });
   };
 
-  const handleResetPuzzleBoard = () => {
-    setPlayer((p) => ({
-      ...p,
-      puzzle: {
-        ...p.puzzle,
-        boardSlots: Array(9).fill(null),
-      },
-    }));
+  const handleResetBoard = (puzzleId: string) => {
+    setPlayer((p) => {
+      const cur = p.puzzles[puzzleId];
+      if (!cur) return p;
+      return {
+        ...p,
+        puzzles: {
+          ...p.puzzles,
+          [puzzleId]: { ...cur, boardSlots: Array(9).fill(null) },
+        },
+      };
+    });
   };
 
-  const handleToggleTravelMode = (mode: TravelMode) => {
-    setPlayer((p) => ({ ...p, travelMode: mode }));
-    showToast(
-      mode === 'walking'
-        ? 'Walking / Pedometer Mode active'
-        : 'Toy Train / Seated Wave Mode active'
+  if (!session) {
+    return (
+      <AuthGateModal
+        initialPlayer={createFreshPlayer()}
+        onAuthenticated={(newSession, loadedState) => {
+          setSession(newSession);
+          setPlayer(loadedState ?? createFreshPlayer(newSession.name));
+          setCollectibles([]);
+        }}
+      />
     );
-  };
+  }
 
-  const handleAuthChange = (
-    nextSession: AuthSession | null,
-    loadedState?: PlayerState
-  ) => {
-    setSession(nextSession);
-    if (loadedState) {
-      setPlayer(loadedState);
-      showToast(`Welcome back, ${loadedState.name}!`);
-    } else if (nextSession) {
-      setPlayer((p) => ({ ...p, name: nextSession.name }));
-      showToast(`Signed in as ${nextSession.name}`);
-    } else {
-      showToast('Signed out');
-    }
-  };
-
-  const handleAccountDeleted = () => {
-    setSession(null);
-    setPlayer(DEFAULT_PLAYER);
-    localStorage.removeItem(STORAGE_KEY);
-    setActiveModal(null);
-    showToast('Account & play history deleted.');
-  };
+  const completedPuzzlesCount = Object.values(player.puzzles).filter(
+    (p) => p.completed
+  ).length;
+  const unlockedPagesCount = Object.values(player.unlockedPagesBySite).reduce(
+    (sum, arr) => sum + arr.length,
+    0
+  );
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950">
       <ARViewport
         collectibles={collectibles}
-        travelMode={player.travelMode}
         onCollect={handleCollect}
         onRequestRespawn={spawnMore}
-        onScanLandmark={handleScanLandmark}
+        onOpenScanner={(target) => setScannerTarget(target)}
+        onOpenTeaMood={(coords) => setTeaMoodCoords(coords)}
       />
 
       <HUDTopBar
         player={player}
-        onToggleTravelMode={handleToggleTravelMode}
-        onOpenLeaderboard={() => setActiveModal('leaderboard')}
+        onOpenAccountHub={() => setActiveModal('account')}
       />
 
       <HUDDock
-        collectedPiecesCount={player.puzzle.collectedPieces.length}
-        unlockedScrollsCount={player.unlockedScrollIds.length}
-        totalScrolls={DARJEELING_SITES.length}
+        completedPuzzlesCount={completedPuzzlesCount}
+        totalPuzzles={VINTAGE_PUZZLES.length}
+        unlockedPagesCount={unlockedPagesCount}
+        totalPages={DARJEELING_SITES.length * 10}
         onOpenPuzzle={() => setActiveModal('puzzle')}
         onOpenScrolls={() => setActiveModal('scrolls')}
       />
@@ -528,32 +645,64 @@ export function App() {
 
       {activeModal === 'puzzle' && (
         <BlindPuzzleModal
-          puzzle={player.puzzle}
-          onPlacePiece={handlePlacePuzzlePiece}
-          onResetBoard={handleResetPuzzleBoard}
+          puzzles={player.puzzles}
+          activePuzzleId={player.activePuzzleId}
+          onSelectPuzzle={(id) =>
+            setPlayer((p) => ({ ...p, activePuzzleId: id }))
+          }
+          onPlacePiece={handlePlacePiece}
+          onSwapSlots={handleSwapSlots}
+          onReturnToTray={handleReturnToTray}
+          onResetBoard={handleResetBoard}
           onClose={() => setActiveModal(null)}
         />
       )}
 
       {activeModal === 'scrolls' && (
         <ScrollJournalModal
-          unlockedIds={player.unlockedScrollIds}
+          unlockedPagesBySite={player.unlockedPagesBySite}
           coins={player.coins}
           exp={player.exp}
-          onUnlockWithCoins={handleUnlockScrollWithCoins}
-          onUnlockWithExp={handleUnlockScrollWithExp}
+          onUnlockPageWithCoins={handleUnlockPageWithCoins}
+          onUnlockPageWithExp={handleUnlockPageWithExp}
           onClose={() => setActiveModal(null)}
         />
       )}
 
-      {activeModal === 'leaderboard' && (
+      {activeModal === 'account' && (
         <LeaderboardModal
           player={player}
           session={session}
           onUpdateName={(name) => setPlayer((p) => ({ ...p, name }))}
-          onAuthChange={handleAuthChange}
-          onAccountDeleted={handleAccountDeleted}
+          onLoggedOut={() => {
+            setSession(null);
+            setActiveModal(null);
+          }}
+          onAccountDeleted={() => {
+            setSession(null);
+            setPlayer(createFreshPlayer());
+            setCollectibles([]);
+            setActiveModal(null);
+          }}
           onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {scannerTarget && (
+        <ScannerModal
+          target={scannerTarget}
+          alreadyScanned={player.scannedLocationIds.includes(
+            scannerTarget.data.id
+          )}
+          onClaimScan={handleClaimScan}
+          onClose={() => setScannerTarget(null)}
+        />
+      )}
+
+      {teaMoodCoords && (
+        <TeaMoodModal
+          coords={teaMoodCoords}
+          onClose={() => setTeaMoodCoords(null)}
         />
       )}
 
@@ -561,7 +710,7 @@ export function App() {
         <RiddleCubeModal
           site={activeRiddleSite}
           onSolve={handleSolveRiddle}
-          onClose={() => setActiveRiddleSite(null)}
+          onClose={handleCloseRiddle}
         />
       )}
     </main>
