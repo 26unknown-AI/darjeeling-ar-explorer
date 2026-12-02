@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import {
   AlertTriangle,
   CameraOff,
+  Crosshair,
   Footprints,
-  MapPin,
   Radar,
   Sparkles,
 } from 'lucide-react';
@@ -28,8 +28,10 @@ interface ARViewportProps {
   onCollect: (item: SpawnedCollectible) => void;
   onRequestRespawn: (
     playerPos: { x: number; z: number },
-    analysis: SceneAnalysis | null
+    analysis: SceneAnalysis | null,
+    yaw: number
   ) => void;
+  onLocationRecentered: (offset: { x: number; z: number }) => void;
   onOpenScanner: (target: NearbyTarget) => void;
   onGpsCoordsChange: (coords: { lat: number | null; lng: number | null }) => void;
   boostActive: boolean;
@@ -42,7 +44,6 @@ interface ProjectedSprite {
   screenY: number;
   sizePx: number;
   distanceM: number;
-  isPulling: boolean;
 }
 
 interface RadialBurst {
@@ -104,8 +105,7 @@ const KIND_STYLES: Record<
   },
 };
 
-const MAGNETIC_PULL_DISTANCE = 3.8;
-const AUTO_CLAIM_DISTANCE = 1.7;
+const PICKUP_RADIUS_METERS = 1.4;
 const WALK_SPEED_MPS = 3.2;
 
 const BASE_REWARDS: Record<CollectibleKind, { exp: number; coins: number }> = {
@@ -171,6 +171,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   collectibles,
   onCollect,
   onRequestRespawn,
+  onLocationRecentered,
   onOpenScanner,
   onGpsCoordsChange,
   boostActive,
@@ -201,6 +202,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     lng: number | null;
   }>({ lat: null, lng: null });
   const [simId, setSimId] = useState<string>('');
+  const [locationError, setLocationError] = useState<string | null>(null);
   boostActiveRef.current = boostActive;
 
   useEffect(() => {
@@ -415,14 +417,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         // Safe HUD clearance margins (avoid top bar & bottom dock)
         const clampedY = Math.max(92, Math.min(h - 130, rawY));
 
-        if (d < AUTO_CLAIM_DISTANCE) {
+        if (d <= PICKUP_RADIUS_METERS) {
           redeemItem(id, Math.max(48, Math.min(w - 48, rawX)), clampedY);
           return;
-        }
-
-        const isPulling = d < MAGNETIC_PULL_DISTANCE;
-        if (isPulling) {
-          pos.lerp(camera.position, Math.min(1, dt * 3.8));
         }
 
         // Only render if in front of camera (z < 1)
@@ -438,7 +435,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             screenY: clampedY,
             sizePx,
             distanceM: d,
-            isPulling,
           });
         }
       });
@@ -518,6 +514,23 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     }
   };
 
+  const handleRecenter = async () => {
+    try {
+      const offset = await motionRef.current.recenterCurrentLocation();
+      worldPosRef.current.forEach((pos) => {
+        pos.x -= offset.x;
+        pos.z -= offset.z;
+      });
+      setSimId('');
+      setLocationError(null);
+      onLocationRecentered(offset);
+    } catch (error) {
+      setLocationError(
+        error instanceof Error ? error.message : 'Could not get your current location.'
+      );
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   };
@@ -570,14 +583,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         {sprites.map((sp) => {
           const style = KIND_STYLES[sp.kind];
           return (
-            <button
+            <div
               key={sp.id}
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                redeemItem(sp.id, sp.screenX, sp.screenY);
-              }}
               style={{
                 left: sp.screenX,
                 top: sp.screenY,
@@ -585,9 +592,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 height: sp.sizePx,
                 transform: 'translate(-50%, -50%)',
               }}
-              className={`absolute z-10 flex flex-col items-center justify-center rounded-[1.4rem] border-4 border-white bg-white p-2 shadow-xl ring-2 ring-slate-400/50 transition-transform hover:scale-110 active:scale-90 ${style.glow} ${
-                sp.isPulling ? 'animate-pulse scale-110' : ''
-              }`}
+              className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-[1.4rem] border-4 border-white bg-white p-2 shadow-xl ring-2 ring-slate-400/50 ${style.glow}`}
             >
               <img
                 src={ASSET_IMAGES[sp.kind]}
@@ -599,11 +604,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
               >
                 {style.label} • {sp.distanceM.toFixed(1)}m
               </span>
-            </button>
+            </div>
           );
         })}
 
-        {/* Reward burst on proximity or tap collection */}
+        {/* Reward burst when the player reaches a collectible */}
         {bursts.map((b) => (
           <div
             key={b.id}
@@ -616,7 +621,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           >
             <div
               style={{ borderColor: b.color, boxShadow: `0 0 30px ${b.color}` }}
-              className="h-24 w-24 animate-ping rounded-full border-4"
+              className="collectible-pop h-24 w-24 rounded-full border-4"
             />
             <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/80 bg-slate-950/90 px-3 py-1.5 text-xs font-extrabold text-white shadow-xl animate-bounce">
               {b.reward}
@@ -625,10 +630,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         ))}
       </div>
 
-      {/* Desktop GPS Simulator */}
+      {/* GPS controls */}
       <div className="absolute top-16 left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2">
         <div className="hud-glass rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-slate-200">
-          <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <select
             value={simId}
             onChange={(e) => handleSimulatorChange(e.target.value)}
@@ -636,7 +640,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             className="bg-transparent text-[11px] text-slate-100 focus:outline-none cursor-pointer max-w-[155px]"
           >
             <option value="" className="bg-slate-900">
-              GPS: Live Device
+              Simulate location
             </option>
             <optgroup label="DHR Gateway Stations" className="bg-slate-900">
               {DHR_STATIONS.map((s) => (
@@ -654,6 +658,15 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             </optgroup>
           </select>
         </div>
+        <button
+          type="button"
+          onClick={handleRecenter}
+          aria-label="Center on my current location"
+          title="Center on my current location"
+          className="hud-glass flex h-9 w-9 items-center justify-center rounded-full text-slate-100 transition hover:bg-slate-800/80 active:scale-95"
+        >
+          <Crosshair className="h-5 w-5" />
+        </button>
 
         {(analysis?.hasStairs || analysis?.hasDoorway) && (
           <span className="hud-glass rounded-full px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
@@ -661,6 +674,14 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           </span>
         )}
       </div>
+      {locationError && (
+        <div
+          role="alert"
+          className="absolute left-3 top-28 z-20 max-w-xs rounded-xl bg-slate-950/85 px-3 py-2 text-xs text-amber-200 shadow-lg"
+        >
+          {locationError}
+        </div>
+      )}
 
       {/* Obstruction Warning */}
       {analysis?.isObstructed && (
@@ -675,7 +696,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
           <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            {cameraError} Drag to look, use WASD or tap sprites to collect!
+            {cameraError} Move with WASD, arrow keys, or Step Forward to collect.
           </span>
         </div>
       )}
@@ -688,7 +709,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             onClick={() => onOpenScanner(nearbyTarget)}
             className="hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-emerald-300 border border-emerald-400/50 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
           >
-            <Radar className="w-4 h-4 animate-pulse" />
+            <Radar className="w-5 h-5 animate-pulse" />
             <span>
               Scan {nearbyTarget.kind === 'station' ? 'Station' : 'Site'}
             </span>
@@ -698,7 +719,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             title="Walk to one of the 10 Darjeeling sites or Sukna/Tindharia/Kurseong station (or use the GPS Simulator) to unlock Scan"
             className="hud-glass px-3 py-2 rounded-2xl flex items-center gap-1.5 text-[11px] text-slate-400 opacity-75"
           >
-            <Radar className="w-3.5 h-3.5" />
+            <Radar className="w-5 h-5" />
             <span className="hidden sm:inline">Scan (GPS at Site/Station)</span>
             <span className="sm:hidden">Scan Locked</span>
           </div>
@@ -710,9 +731,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         type="button"
         onClick={() => motionRef.current.stepForward(2)}
         title="Walk 2 meters forward (or use WASD / Arrow keys)"
-        className="absolute bottom-32 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
+        className="absolute bottom-32 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3 py-2 rounded-2xl flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
       >
-        <Footprints className="w-4 h-4" />
+        <Footprints className="w-5 h-5" />
         <span>Step Forward (+2m)</span>
       </button>
 
@@ -721,11 +742,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         <button
           onClick={() => {
             const st = motionRef.current.getState();
-            onRequestRespawn({ x: st.posX, z: st.posZ }, analysis);
+            onRequestRespawn({ x: st.posX, z: st.posZ }, analysis, st.yaw);
           }}
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 hud-glass px-5 py-3 rounded-full flex items-center gap-2 text-sm font-semibold text-amber-300 hover:bg-slate-800/80 transition"
+          className="absolute left-3 top-28 z-20 hud-glass px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 transition sm:left-4"
         >
-          <Sparkles className="w-4 h-4" />
+          <Sparkles className="w-5 h-5" />
           Spawn Nearby Collectibles
         </button>
       )}

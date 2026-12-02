@@ -207,7 +207,8 @@ export function App() {
   const spawnMore = useCallback(
     (
       playerPos: { x: number; z: number } = { x: 0, z: 0 },
-      analysis: SceneAnalysis | null = null
+      analysis: SceneAnalysis | null = null,
+      yaw = 0
     ) => {
       const boostActive =
         player.boostUntil !== null && player.boostUntil > Date.now();
@@ -218,7 +219,8 @@ export function App() {
           7,
           playerPos,
           analysis,
-          boostActive
+          boostActive,
+          yaw
         );
         return [...prev.filter((c) => !c.collected), ...batch];
       });
@@ -693,6 +695,19 @@ export function App() {
         collectibles={collectibles}
         onCollect={handleCollect}
         onRequestRespawn={spawnMore}
+        onLocationRecentered={(offset) => {
+          setCollectibles((prev) =>
+            prev.map((item) => ({
+              ...item,
+              position: {
+                ...item.position,
+                x: item.position.x - offset.x,
+                z: item.position.z - offset.z,
+              },
+            }))
+          );
+          setScannerTarget(null);
+        }}
         onOpenScanner={(target) => setScannerTarget(target)}
         onGpsCoordsChange={setGpsCoords}
         boostActive={

@@ -77,6 +77,36 @@ export class MotionController {
     this.moveRelative(distanceMeters, 0);
   }
 
+  recenterCurrentLocation(): Promise<{ x: number; z: number }> {
+    if (!('geolocation' in navigator)) {
+      return Promise.reject(new Error('Geolocation is not available on this device.'));
+    }
+
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const offset = { x: this.state.posX, z: this.state.posZ };
+          this.originLat = position.coords.latitude;
+          this.originLng = position.coords.longitude;
+          this.lastGpsX = 0;
+          this.lastGpsZ = 0;
+          this.state.posX = 0;
+          this.state.posZ = 0;
+          this.state.gpsLat = position.coords.latitude;
+          this.state.gpsLng = position.coords.longitude;
+          this.state.gpsAccuracy = position.coords.accuracy;
+          this.state.simulatedLocationId = null;
+          this.onUpdate?.(this.state);
+          resolve(offset);
+        },
+        (error) => {
+          reject(new Error(`Could not get your current location: ${error.message}`));
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    });
+  }
+
   /** Desktop GPS simulator override so testers can verify Sukna & Darjeeling radii. */
   setSimulatedLocation(
     locationId: string | null,

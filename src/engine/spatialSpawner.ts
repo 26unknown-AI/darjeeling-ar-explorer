@@ -34,7 +34,8 @@ export class SpatialSpawner {
     count = 7,
     playerPos: { x: number; z: number } = { x: 0, z: 0 },
     sceneAnalysis?: SceneAnalysis | null,
-    boostActive = false
+    boostActive = false,
+    yaw = 0
   ): SpawnedCollectible[] {
     const now = Date.now();
     this.pruneOldTimestamps(now);
@@ -60,26 +61,34 @@ export class SpatialSpawner {
 
       if (sceneAnalysis?.hasStairs && stairStepsPlaced < 3) {
         zone = 'stairs';
+        const forward = 2.2 + stairStepsPlaced * 0.8;
+        const side = (stairStepsPlaced - 1) * 0.3;
         pos = {
-          x: playerPos.x + (stairStepsPlaced - 1) * 0.25,
-          y: -0.25 + stairStepsPlaced * 0.28,
-          z: playerPos.z - (2.1 + stairStepsPlaced * 0.7),
+          x: playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side,
+          y: -1.1 + stairStepsPlaced * 0.22,
+          z: playerPos.z - Math.cos(yaw) * forward - Math.sin(yaw) * side,
         };
         stairStepsPlaced++;
       } else if (sceneAnalysis?.hasDoorway && !doorwayPlaced) {
         zone = 'doorway';
         const sideMult = sceneAnalysis.doorSide === 'left' ? -1 : 1;
+        const forward = 2.8;
+        const side = sideMult * 1.1;
         pos = {
-          x: playerPos.x + sideMult * 1.1,
-          y: 0.05,
-          z: playerPos.z - 2.6,
+          x: playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side,
+          y: -0.4,
+          z: playerPos.z - Math.cos(yaw) * forward - Math.sin(yaw) * side,
         };
         doorwayPlaced = true;
       } else {
+        const surfaceY =
+          sceneAnalysis?.hasFloorPlane === false ? -0.75 : -1.1;
+        zone = sceneAnalysis?.hasFloorPlane === false ? 'air' : 'ground';
         pos = this.findPoissonPosition(
           [...active, ...created],
-          zone,
-          playerPos
+          playerPos,
+          yaw,
+          surfaceY
         );
       }
 
@@ -147,22 +156,21 @@ export class SpatialSpawner {
 
   private findPoissonPosition(
     others: SpawnedCollectible[],
-    zone: SceneZone,
-    playerPos: { x: number; z: number }
+    playerPos: { x: number; z: number },
+    yaw: number,
+    surfaceY: number
   ): { x: number; y: number; z: number } | null {
     for (let attempt = 0; attempt < 16; attempt++) {
       const idx = this.sequenceIndex + attempt + 1;
       const angle = idx * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4;
-      const radius = 2 + Math.sqrt((idx % 9) + 1) * 0.45;
-      const x = playerPos.x + Math.cos(angle) * radius;
-      const z = playerPos.z + Math.sin(angle) * radius;
-      // Keep vertical y within comfortable HUD-safe horizon (-0.45m .. +0.75m)
-      const y =
-        zone === 'sky'
-          ? 0.45 + Math.random() * 0.35
-          : zone === 'ground'
-          ? -0.45 + Math.random() * 0.25
-          : -0.1 + Math.random() * 0.4;
+      const radius = 2.8 + Math.sqrt((idx % 9) + 1) * 0.45;
+      const side = Math.sin(angle) * radius;
+      const forward = Math.cos(angle) * radius;
+      const x =
+        playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side;
+      const z =
+        playerPos.z - Math.cos(yaw) * forward - Math.sin(yaw) * side;
+      const y = surfaceY;
 
       const tooClose = others.some((o) => {
         const dx = o.position.x - x;

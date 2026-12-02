@@ -32,7 +32,11 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
-          <div className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-full bg-slate-950/80 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
+          <div
+            aria-live="polite"
+            aria-label={`GPS verified nearby, ${Math.round(target.distanceM)} meters away`}
+            className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-full bg-slate-950/80 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5"
+          >
             {target.kind === 'station' ? (
               <Train className="w-3.5 h-3.5" />
             ) : (

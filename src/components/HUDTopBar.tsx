@@ -25,8 +25,8 @@ const ResourceCylinder: React.FC<ResourceCylinderProps> = ({
   icon,
 }) => (
   <div
-    aria-label={`${label}: ${value.toLocaleString()}, storage cap ${cap.toLocaleString()}`}
-    className="relative flex h-9 w-[86px] items-center rounded-full border-2 border-stone-300 bg-white p-[3px] shadow-inner sm:h-10 sm:w-32 sm:p-1"
+    aria-label={`${label}: ${value.toLocaleString()} of ${cap.toLocaleString()}`}
+    className="relative flex h-10 w-[110px] items-center rounded-full border-2 border-stone-300 bg-white p-[3px] shadow-inner sm:w-36 sm:p-1"
   >
     <span className="absolute left-0.5 top-1/2 z-10 h-5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[1px_0_2px_rgba(15,23,42,0.28)] sm:h-6" />
     <span className="absolute right-0.5 top-1/2 z-10 h-5 w-1.5 -translate-y-1/2 rounded-full bg-white shadow-[-1px_0_2px_rgba(15,23,42,0.28)] sm:h-6" />
@@ -35,12 +35,14 @@ const ResourceCylinder: React.FC<ResourceCylinderProps> = ({
         className={`absolute inset-y-0 left-0 rounded-full ${color} ${trackColor} transition-[width] duration-700 ease-out`}
         style={{ width: `${Math.min(100, Math.max(0, (value / cap) * 100))}%` }}
       />
-      <div className="relative z-10 flex h-full items-center justify-between gap-0.5 px-2 text-[9px] font-bold text-slate-800 sm:px-2.5 sm:text-[10px]">
+      <div className="relative z-10 flex h-full items-center justify-between gap-0.5 px-1.5 text-[8px] font-bold text-slate-800 sm:px-2 sm:text-[10px]">
         <span className="flex items-center gap-0.5">
           {icon}
           <span>{label}</span>
         </span>
-        <span className="truncate">{value.toLocaleString()}</span>
+        <span className="whitespace-nowrap">
+          {value.toLocaleString()} / {cap.toLocaleString()}
+        </span>
       </div>
     </div>
   </div>
@@ -74,7 +76,7 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
             {player.name}
           </span>
           <span className="flex items-center gap-1 text-[9px] text-slate-500 sm:text-[10px]">
-            <Trophy className="h-2.5 w-2.5 text-amber-600" />
+            <Trophy className="h-5 w-5 text-amber-600" />
             Account
           </span>
         </div>
@@ -87,25 +89,25 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
       <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-2">
         {boostActive && (
           <div className="flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-1.5 text-[10px] font-bold text-orange-800 shadow sm:px-2.5 sm:text-xs">
-            <Zap className="h-3.5 w-3.5" />
+            <Zap className="h-5 w-5" />
             <span>{boostSecs}s</span>
           </div>
         )}
         <ResourceCylinder
           label="EXP"
           value={player.exp}
-          cap={1000}
+          cap={5000}
           color="bg-sky-300"
           trackColor="bg-gradient-to-r from-sky-200 to-sky-400"
-          icon={<Sparkles className="h-3 w-3 shrink-0 text-sky-800" />}
+          icon={<Sparkles className="h-5 w-5 shrink-0 text-sky-800" />}
         />
         <ResourceCylinder
           label="Coins"
           value={player.coins}
-          cap={500}
+          cap={1500}
           color="bg-amber-300"
           trackColor="bg-gradient-to-r from-amber-200 to-amber-400"
-          icon={<Coins className="h-3 w-3 shrink-0 text-amber-800" />}
+          icon={<Coins className="h-5 w-5 shrink-0 text-amber-800" />}
         />
       </div>
     </header>

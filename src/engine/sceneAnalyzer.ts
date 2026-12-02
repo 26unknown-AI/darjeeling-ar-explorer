@@ -44,6 +44,7 @@ export class SceneAnalyzer {
         groundRatio: 0.35,
         hasStairs: false,
         hasDoorway: false,
+        hasFloorPlane: true,
         doorSide: null,
         isIndoor: false,
         timestamp: now,
@@ -123,6 +124,7 @@ export class SceneAnalyzer {
 
     const skyRatio = skyBrightPixels / Math.max(1, topThirdEnd);
     const groundRatio = groundPixels / Math.max(1, totalPixels - bottomThirdStart);
+    const hasFloorPlane = groundRatio > 0.05;
     const isIndoor = skyRatio < 0.18 && meanLuminance < 145;
 
     let isObstructed = false;
@@ -147,6 +149,7 @@ export class SceneAnalyzer {
       groundRatio,
       hasStairs,
       hasDoorway,
+      hasFloorPlane,
       doorSide,
       isIndoor,
       timestamp: now,

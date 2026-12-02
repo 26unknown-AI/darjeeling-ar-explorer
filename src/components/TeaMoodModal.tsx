@@ -39,6 +39,11 @@ interface TeaCardData {
   icon: React.ReactNode;
 }
 
+const teaImages = import.meta.glob(
+  '../assets/tea/*.{png,jpg,jpeg,webp}',
+  { eager: true, import: 'default' }
+) as Record<string, string>;
+
 const TEA_CARDS: TeaCardData[] = [
   {
     id: 'first-flush',
@@ -204,6 +209,21 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
   const recommendedTea = TEA_CARDS.find(
     (tea) => tea.id === MOOD_DETAILS[mood].teaId
   )!;
+  const WeatherIcon =
+    mood === 'sunny'
+      ? Sun
+      : mood === 'misty'
+      ? CloudFog
+      : mood === 'rainy'
+      ? CloudRain
+      : Thermometer;
+  const recommendedTeaImage = Object.entries(teaImages).find(([path]) => {
+    const fileName = path
+      .slice(path.lastIndexOf('/') + 1)
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase();
+    return fileName === recommendedTea.id;
+  })?.[1];
 
   const revealRecommendation = () => {
     const teaId = recommendedTea.id;
@@ -250,28 +270,60 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
         </header>
 
         <div className="overflow-y-auto p-4 sm:p-6">
-          <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <section className="grid gap-4 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-emerald-50 to-amber-50 p-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100">
+                <WeatherIcon className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-800">
+                  Weather right now
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-slate-800">
+                  {MOOD_DETAILS[mood].label}
+                  {liveTemp !== null ? ` · ${liveTemp.toFixed(1)}°C` : ''}
+                </p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {sourceLabel}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 border-t border-emerald-100 pt-3 sm:min-w-[280px] sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
               <div>
                 <p className="text-sm font-bold text-slate-800">
                   Hey {username}, today&apos;s perfect tea is...
                 </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Matched to {MOOD_DETAILS[mood].summary.toLowerCase()}
-                  {liveTemp !== null ? ` at ${liveTemp.toFixed(1)}°C` : ''}.
+                {revealed && recommendedTeaImage && (
+                  <img
+                    src={recommendedTeaImage}
+                    alt={recommendedTea.name}
+                    className={`mt-2 h-20 w-28 rounded-xl object-cover shadow-sm ${
+                      poppedTeaId === recommendedTea.id ? 'tea-reveal-pop' : ''
+                    }`}
+                  />
+                )}
+                <p
+                  aria-live="polite"
+                  className={`mt-1 text-xs text-slate-600 ${
+                    poppedTeaId === recommendedTea.id ? 'tea-reveal-pop' : ''
+                  }`}
+                >
+                  {revealed
+                    ? `${recommendedTea.name} — ${recommendedTea.tastingNote}`
+                    : `Matched to ${MOOD_DETAILS[mood].summary.toLowerCase()}${liveTemp !== null ? ` at ${liveTemp.toFixed(1)}°C` : ''}.`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={revealRecommendation}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-900"
+                className="inline-flex w-fit items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-900"
               >
-                <Sparkles className="h-4 w-4" />
-                {revealed ? recommendedTea.name : 'Reveal my tea'}
+                <Sparkles className="h-5 w-5" />
+                {revealed ? 'Reveal again' : 'Reveal my tea'}
               </button>
             </div>
             {weatherError && (
-              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:col-span-2">
                 {weatherError} You can still browse the tea guide or choose a
                 weather mood below.
               </p>

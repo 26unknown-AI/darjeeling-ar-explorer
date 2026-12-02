@@ -17,6 +17,7 @@ export interface SceneAnalysis {
   groundRatio: number;
   hasStairs: boolean;
   hasDoorway: boolean;
+  hasFloorPlane: boolean;
   doorSide: 'left' | 'right' | null;
   isIndoor: boolean;
   timestamp: number;
