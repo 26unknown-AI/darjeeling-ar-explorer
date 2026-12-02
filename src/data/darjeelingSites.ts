@@ -203,4 +203,67 @@ export const DARJEELING_SITES: DarjeelingSite[] = [
     accentColor: '#14b8a6',
     fallbackVisual: makeSvgCard('Rock Garden', '1,700 m • Chunnu Summer Falls', '#134e4a', '#0d9488'),
   },
+  {
+    id: 'njp-siliguri',
+    name: 'New Jalpaiguri (NJP) / Siliguri',
+    elevation: '117 m',
+    coordinates: { lat: 26.6838, lng: 88.4437 },
+    category: 'Station',
+    history:
+      'The Himalayan foothills gateway and southern terminus of the UNESCO Darjeeling Himalayan Railway, where narrow-gauge Toy Train journeys begin.',
+    riddle:
+      'At the edge of the Terai plains, my narrow-gauge tracks begin the 88-km climb toward the clouds. Name this gateway junction.',
+    riddleHint: 'Southern terminus of the DHR Toy Train.',
+    answer: 'New Jalpaiguri (NJP) / Siliguri',
+    options: [
+      'New Jalpaiguri (NJP) / Siliguri',
+      'Sukna Station',
+      'Kurseong Station',
+      'Batasia Loop',
+    ],
+    accentColor: '#f97316',
+    fallbackVisual: makeSvgCard('NJP / Siliguri', '117 m • DHR Gateway Terminus', '#7c2d12', '#ea580c'),
+  },
+  {
+    id: 'sukna-station',
+    name: 'Sukna Station',
+    elevation: '162 m',
+    coordinates: { lat: 26.7875, lng: 88.3622 },
+    category: 'Station',
+    history:
+      'Nestled beside Mahananda Wildlife Sanctuary, Sukna marks the dramatic transition from flat Terai jungle into steep Himalayan forest switchbacks.',
+    riddle:
+      'Just past the plains and Mahananda’s sal forests, my heritage station signals the first steep mountain climb. Which station am I?',
+    riddleHint: 'First foothill station after Siliguri.',
+    answer: 'Sukna Station',
+    options: [
+      'Sukna Station',
+      'Kurseong Station',
+      'Ghum Station',
+      'New Jalpaiguri (NJP) / Siliguri',
+    ],
+    accentColor: '#84cc16',
+    fallbackVisual: makeSvgCard('Sukna Station', '162 m • Foothill Forest Entry', '#365314', '#65a30d'),
+  },
+  {
+    id: 'kurseong-station',
+    name: 'Kurseong Station',
+    elevation: '1,482 m',
+    coordinates: { lat: 26.8797, lng: 88.2772 },
+    category: 'Station',
+    history:
+      'Known as the "Land of White Orchids," Kurseong sits midway along Hill Cart Road where the Toy Train glides right past bustling hillside shops.',
+    riddle:
+      'Midway up the mountain in the Land of White Orchids, my tracks share the street with tea stalls and misty ridge views. Name this station.',
+    riddleHint: 'Midway DHR station at 1,482 m.',
+    answer: 'Kurseong Station',
+    options: [
+      'Kurseong Station',
+      'Sukna Station',
+      'Batasia Loop',
+      'Happy Valley Tea Estate',
+    ],
+    accentColor: '#38bdf8',
+    fallbackVisual: makeSvgCard('Kurseong Station', '1,482 m • Land of White Orchids', '#0c4a6e', '#0284c7'),
+  },
 ];

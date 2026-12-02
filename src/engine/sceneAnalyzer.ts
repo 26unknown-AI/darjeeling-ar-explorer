@@ -1,8 +1,9 @@
 import { SceneAnalysis } from '../types/game';
 
 /**
- * Analyzes a video frame (or fallback) for camera obstruction (dark/covered/void)
- * and estimates sky vs. ground ratios for organic AR placement.
+ * Analyzes a video frame (or fallback) for camera obstruction, sky/ground ratios,
+ * indoor lighting, repeated horizontal edge bands (stairs), and vertical frame
+ * contrast boundaries (doors/thresholds) for organic AR placement.
  */
 export class SceneAnalyzer {
   private canvas: HTMLCanvasElement;
@@ -41,6 +42,10 @@ export class SceneAnalyzer {
         variance: 45,
         skyRatio: 0.35,
         groundRatio: 0.35,
+        hasStairs: false,
+        hasDoorway: false,
+        doorSide: null,
+        isIndoor: false,
         timestamp: now,
       };
     }
@@ -55,12 +60,15 @@ export class SceneAnalyzer {
     let skyBrightPixels = 0;
     let groundPixels = 0;
     const totalPixels = w * h;
+    const lumGrid = new Float32Array(totalPixels);
     const topThirdEnd = Math.floor(h / 3) * w;
     const bottomThirdStart = Math.floor((2 * h) / 3) * w;
 
     for (let p = 0; p < totalPixels; p++) {
       const idx = p * 4;
-      const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+      const lum =
+        0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+      lumGrid[p] = lum;
       sum += lum;
       sumSq += lum * lum;
 
@@ -72,17 +80,62 @@ export class SceneAnalyzer {
     }
 
     const meanLuminance = sum / totalPixels;
-    const variance = Math.max(0, sumSq / totalPixels - meanLuminance * meanLuminance);
+    const variance = Math.max(
+      0,
+      sumSq / totalPixels - meanLuminance * meanLuminance
+    );
+
+    // Detect repeated horizontal edge bands (stairs) in mid/lower frame
+    let stairBands = 0;
+    let lastBandRow = -10;
+    for (let y = 16; y < h - 2; y++) {
+      let rowDiff = 0;
+      for (let x = 12; x < w - 12; x++) {
+        rowDiff += Math.abs(lumGrid[y * w + x] - lumGrid[(y - 1) * w + x]);
+      }
+      const avgRowEdge = rowDiff / (w - 24);
+      if (avgRowEdge > 16 && y - lastBandRow >= 3) {
+        stairBands++;
+        lastBandRow = y;
+      }
+    }
+    const hasStairs = stairBands >= 3;
+
+    // Detect vertical frame edges / contrast boundaries (doors/thresholds)
+    let leftPeak = 0;
+    let rightPeak = 0;
+    for (let x = 6; x < w - 6; x++) {
+      let colDiff = 0;
+      for (let y = 6; y < h - 6; y++) {
+        colDiff += Math.abs(lumGrid[y * w + x] - lumGrid[y * w + (x - 1)]);
+      }
+      const avgColEdge = colDiff / (h - 12);
+      if (x < 24 && avgColEdge > leftPeak) leftPeak = avgColEdge;
+      if (x >= 40 && avgColEdge > rightPeak) rightPeak = avgColEdge;
+    }
+
+    const hasDoorway = leftPeak > 20 || rightPeak > 20;
+    const doorSide: 'left' | 'right' | null = hasDoorway
+      ? leftPeak >= rightPeak
+        ? 'left'
+        : 'right'
+      : null;
+
+    const skyRatio = skyBrightPixels / Math.max(1, topThirdEnd);
+    const groundRatio = groundPixels / Math.max(1, totalPixels - bottomThirdStart);
+    const isIndoor = skyRatio < 0.18 && meanLuminance < 145;
 
     let isObstructed = false;
     let obstructionReason: string | null = null;
 
     if (meanLuminance < 16) {
       isObstructed = true;
-      obstructionReason = 'Camera lens appears covered or too dark. Move to a lit area.';
+      obstructionReason =
+        'Camera lens appears covered or too dark. Move to a lit area.';
     } else if (variance < 18) {
       isObstructed = true;
-      obstructionReason = 'Flat or obstructed view detected. Point camera at your surroundings.';
+      obstructionReason =
+        'Flat or obstructed view detected. Point camera at your surroundings.';
     }
 
     return {
@@ -90,8 +143,12 @@ export class SceneAnalyzer {
       obstructionReason,
       meanLuminance,
       variance,
-      skyRatio: skyBrightPixels / Math.max(1, topThirdEnd),
-      groundRatio: groundPixels / Math.max(1, totalPixels - bottomThirdStart),
+      skyRatio,
+      groundRatio,
+      hasStairs,
+      hasDoorway,
+      doorSide,
+      isIndoor,
       timestamp: now,
     };
   }

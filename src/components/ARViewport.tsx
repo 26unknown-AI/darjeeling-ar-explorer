@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { AlertTriangle, CameraOff, Footprints, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  CameraOff,
+  Footprints,
+  Radar,
+  Sparkles,
+} from 'lucide-react';
 import {
   animateCollectibleEffects,
   createCollectibleMesh,
@@ -13,7 +19,16 @@ interface ARViewportProps {
   collectibles: SpawnedCollectible[];
   travelMode: TravelMode;
   onCollect: (item: SpawnedCollectible) => void;
-  onRequestRespawn: () => void;
+  onRequestRespawn: (
+    playerPos: { x: number; z: number },
+    analysis: SceneAnalysis | null
+  ) => void;
+  onScanLandmark: (payload: {
+    gpsLat: number | null;
+    gpsLng: number | null;
+    playerPos: { x: number; z: number };
+    analysis: SceneAnalysis | null;
+  }) => void;
 }
 
 interface ParticleBurst {
@@ -23,8 +38,14 @@ interface ParticleBurst {
   maxAge: number;
 }
 
-const MAGNETIC_PULL_DISTANCE = 3.2;
-const AUTO_CLAIM_DISTANCE = 1.3;
+interface ExpandingRing {
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+}
+
+const MAGNETIC_PULL_DISTANCE = 2.8;
+const AUTO_CLAIM_DISTANCE = 1.25;
 const WALK_SPEED_MPS = 3.2;
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -45,7 +66,7 @@ function playCollectChime(): void {
     }
 
     const now = sharedAudioCtx.currentTime;
-    const notes = [880, 1318.5]; // A5 -> E6
+    const notes = [880, 1318.5];
     notes.forEach((freq, idx) => {
       if (!sharedAudioCtx) return;
       const osc = sharedAudioCtx.createOscillator();
@@ -53,7 +74,7 @@ function playCollectChime(): void {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now + idx * 0.065);
       gain.gain.setValueAtTime(0.0001, now + idx * 0.065);
-      gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.065 + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.065 + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.065 + 0.28);
       osc.connect(gain);
       gain.connect(sharedAudioCtx.destination);
@@ -114,6 +135,27 @@ function spawnClaimBurst(
   return { points, velocities, age: 0, maxAge: 0.75 };
 }
 
+/** Spawns an expanding glowing shockwave ring on redemption. */
+function spawnExpandingRing(
+  scene: THREE.Scene,
+  origin: THREE.Vector3
+): ExpandingRing {
+  const geo = new THREE.RingGeometry(0.18, 0.28, 32);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(origin);
+  mesh.rotation.x = -Math.PI / 2;
+  scene.add(mesh);
+  return { mesh, age: 0, maxAge: 0.55 };
+}
+
 /** Spawns a small glowing trail particle behind a magnetically pulled collectible. */
 function spawnTrailParticle(
   scene: THREE.Scene,
@@ -150,6 +192,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   travelMode,
   onCollect,
   onRequestRespawn,
+  onScanLandmark,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -158,6 +201,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const meshMapRef = useRef<Map<string, THREE.Group>>(new Map());
   const burstsRef = useRef<ParticleBurst[]>([]);
+  const ringsRef = useRef<ExpandingRing[]>([]);
   const claimedIdsRef = useRef<Set<string>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
@@ -165,14 +209,25 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const keysRef = useRef<Set<string>>(new Set());
   const motionRef = useRef<MotionController>(new MotionController());
   const analyzerRef = useRef<SceneAnalyzer>(new SceneAnalyzer());
-  const dragRef = useRef<{ active: boolean; x: number; y: number }>({
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+  }>({
     active: false,
+    startX: 0,
+    startY: 0,
     x: 0,
     y: 0,
   });
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<SceneAnalysis | null>(null);
+  const [steps, setSteps] = useState(0);
+  const [isIndoorMode, setIsIndoorMode] = useState(true);
+  const [isScanning, setIsScanning] = useState(false);
 
   useEffect(() => {
     collectiblesRef.current = collectibles;
@@ -246,7 +301,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
     const interval = window.setInterval(() => {
       if (videoRef.current && !cameraError) {
-        setAnalysis(analyzerRef.current.analyzeVideoFrame(videoRef.current));
+        const nextAnalysis = analyzerRef.current.analyzeVideoFrame(
+          videoRef.current
+        );
+        setAnalysis(nextAnalysis);
+        motionRef.current.setIndoorHint(nextAnalysis.isIndoor);
       }
     }, 800);
 
@@ -258,6 +317,27 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       }
     };
   }, [cameraError]);
+
+  const redeemCollectible = (id: string, group: THREE.Group) => {
+    const scene = sceneRef.current;
+    if (!scene || claimedIdsRef.current.has(id)) return;
+
+    claimedIdsRef.current.add(id);
+    burstsRef.current.push(spawnClaimBurst(scene, group.position));
+    ringsRef.current.push(spawnExpandingRing(scene, group.position));
+    playCollectChime();
+
+    // Remove mesh immediately for instant visual feedback
+    scene.remove(group);
+    meshMapRef.current.delete(id);
+
+    const item = collectiblesRef.current.find(
+      (c) => c.id === id && !c.collected
+    );
+    if (item) {
+      onCollectRef.current(item);
+    }
+  };
 
   // Initialize Three.js WebGL overlay
   useEffect(() => {
@@ -295,7 +375,10 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     rimLight.position.set(-3, 2, -4);
     scene.add(rimLight);
 
-    motionRef.current.start();
+    motionRef.current.start((st) => {
+      setSteps(st.steps);
+      setIsIndoorMode(st.isIndoorOrLowGps);
+    });
 
     let animId = 0;
     const clock = new THREE.Clock();
@@ -306,7 +389,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
 
-      // Desktop/laptop WASD & Arrow simulation in Walking mode
+      // Desktop/laptop WASD & Arrow simulation in Walking mode, or Train wave drift
       if (travelModeRef.current === 'walking') {
         const keys = keysRef.current;
         let forward = 0;
@@ -322,6 +405,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             (strafe / len) * WALK_SPEED_MPS * dt
           );
         }
+      } else {
+        motionRef.current.updateTrainWave(dt, t);
       }
 
       const motion = motionRef.current.getState();
@@ -334,28 +419,20 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       const emitTrail = trailAccum >= 0.045;
       if (emitTrail) trailAccum = 0;
 
-      // Proximity Magnetic Pull & Auto-Claim
+      // Proximity Magnetic Pull (< 2.8m) & Auto-Claim (< 1.25m)
       meshMapRef.current.forEach((group, id) => {
         if (claimedIdsRef.current.has(id)) return;
 
         const d = camera.position.distanceTo(group.position);
 
         if (d < AUTO_CLAIM_DISTANCE) {
-          claimedIdsRef.current.add(id);
-          burstsRef.current.push(spawnClaimBurst(scene, group.position));
-          playCollectChime();
-          const item = collectiblesRef.current.find(
-            (c) => c.id === id && !c.collected
-          );
-          if (item) {
-            onCollectRef.current(item);
-          }
+          redeemCollectible(id, group);
           return;
         }
 
         let spinMultiplier = 1;
         if (d < MAGNETIC_PULL_DISTANCE) {
-          const pullAlpha = Math.min(1, dt * 3.4);
+          const pullAlpha = Math.min(1, dt * 3.6);
           group.position.lerp(camera.position, pullAlpha);
           spinMultiplier = 1 + (MAGNETIC_PULL_DISTANCE - d) * 2.8;
           if (emitTrail) {
@@ -387,11 +464,29 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           arr[p * 3] += burst.velocities[p * 3] * dt;
           arr[p * 3 + 1] += burst.velocities[p * 3 + 1] * dt;
           arr[p * 3 + 2] += burst.velocities[p * 3 + 2] * dt;
-          burst.velocities[p * 3 + 1] -= 2.4 * dt; // subtle gravity
+          burst.velocities[p * 3 + 1] -= 2.4 * dt;
         }
         posAttr.needsUpdate = true;
         (burst.points.material as THREE.PointsMaterial).opacity =
           1 - progress;
+      }
+
+      // Animate and clean up expanding shockwave rings
+      for (let i = ringsRef.current.length - 1; i >= 0; i--) {
+        const ring = ringsRef.current[i];
+        ring.age += dt;
+        const progress = ring.age / ring.maxAge;
+        if (progress >= 1) {
+          scene.remove(ring.mesh);
+          ring.mesh.geometry.dispose();
+          (ring.mesh.material as THREE.Material).dispose();
+          ringsRef.current.splice(i, 1);
+          continue;
+        }
+        const scale = 1 + progress * 4.5;
+        ring.mesh.scale.set(scale, scale, 1);
+        (ring.mesh.material as THREE.MeshBasicMaterial).opacity =
+          0.95 * (1 - progress);
       }
 
       renderer.render(scene, camera);
@@ -449,7 +544,13 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   }, [collectibles]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+    };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -461,8 +562,58 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     motionRef.current.applyLookDelta(dx, dy);
   };
 
-  const handlePointerUp = () => {
+  // Backup direct-tap raycast redemption if player taps a collectible without dragging
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const wasDragging =
+      dragRef.current.active &&
+      (Math.abs(e.clientX - dragRef.current.startX) > 8 ||
+        Math.abs(e.clientY - dragRef.current.startY) > 8);
     dragRef.current.active = false;
+    if (wasDragging) return;
+
+    const container = containerRef.current;
+    const camera = cameraRef.current;
+    if (!container || !camera) return;
+
+    const rect = container.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, camera);
+
+    const meshes = Array.from(meshMapRef.current.values());
+    const hits = raycaster.intersectObjects(meshes, true);
+    if (hits.length > 0) {
+      let obj: THREE.Object3D | null = hits[0].object;
+      while (obj && !obj.userData?.collectibleId) {
+        obj = obj.parent;
+      }
+      const id = obj?.userData?.collectibleId as string | undefined;
+      if (id) {
+        const group = meshMapRef.current.get(id);
+        if (group) {
+          redeemCollectible(id, group);
+        }
+      }
+    }
+  };
+
+  const handleScanClick = () => {
+    if (isScanning) return;
+    setIsScanning(true);
+    const motion = motionRef.current.getState();
+    window.setTimeout(() => {
+      setIsScanning(false);
+      onScanLandmark({
+        gpsLat: motion.gpsLat,
+        gpsLng: motion.gpsLng,
+        playerPos: { x: motion.posX, z: motion.posZ },
+        analysis,
+      });
+    }, 650);
   };
 
   const activeCount = collectibles.filter((c) => !c.collected).length;
@@ -497,9 +648,38 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
       />
 
+      {/* Scan Sweep Overlay */}
+      {isScanning && (
+        <div className="absolute inset-0 pointer-events-none z-20 flex items-center justify-center">
+          <div className="w-64 h-64 rounded-full border-2 border-emerald-400/80 animate-ping" />
+        </div>
+      )}
+
+      {/* Pedometer & Indoor/GPS Status Pill */}
+      <div className="absolute top-16 left-3 sm:left-4 z-20 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => motionRef.current.triggerManualStep()}
+          title="Pedometer step count (tap to add a manual step)"
+          className="hud-glass rounded-full px-3 py-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-800/80 transition"
+        >
+          <Footprints className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{steps} steps</span>
+          <span className="text-slate-400">•</span>
+          <span className={isIndoorMode ? 'text-amber-300' : 'text-sky-300'}>
+            {isIndoorMode ? 'Indoor/Pedometer' : 'GPS'}
+          </span>
+        </button>
+        {(analysis?.hasStairs || analysis?.hasDoorway) && (
+          <span className="hud-glass rounded-full px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
+            {analysis.hasStairs ? 'Stairs Detected' : 'Doorway Detected'}
+          </span>
+        )}
+      </div>
+
       {/* Obstruction / Dark Void Warning Banner */}
       {analysis?.isObstructed && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[90%] hud-glass rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-amber-300 text-xs sm:text-sm shadow-lg">
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[90%] hud-glass rounded-xl px-4 py-2.5 flex items-center gap-2.5 text-amber-300 text-xs sm:text-sm shadow-lg">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{analysis.obstructionReason}</span>
         </div>
@@ -507,15 +687,26 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       {/* Camera Fallback Notice */}
       {cameraError && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
           <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
-            {cameraError} Drag to look around &amp; walk close (WASD) to auto-collect!
+            {cameraError} Drag to look, walk (WASD) or tap items to collect!
           </span>
         </div>
       )}
 
-      {/* Desktop Walk Simulation: Step Forward (+2m) */}
+      {/* Scan Area / Landmark Button (Bottom-Left) */}
+      <button
+        type="button"
+        onClick={handleScanClick}
+        disabled={isScanning}
+        className="absolute bottom-24 left-4 sm:bottom-5 sm:left-5 z-30 hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-emerald-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl disabled:opacity-60"
+      >
+        <Radar className={`w-4 h-4 ${isScanning ? 'animate-spin' : ''}`} />
+        <span>{isScanning ? 'Scanning...' : 'Scan Area / Landmark'}</span>
+      </button>
+
+      {/* Desktop Walk Simulation: Step Forward (+2m) (Bottom-Right) */}
       {travelMode === 'walking' && (
         <button
           type="button"
@@ -531,7 +722,10 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       {/* Respawn helper when all nearby items are collected */}
       {activeCount === 0 && (
         <button
-          onClick={onRequestRespawn}
+          onClick={() => {
+            const st = motionRef.current.getState();
+            onRequestRespawn({ x: st.posX, z: st.posZ }, analysis);
+          }}
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 hud-glass px-5 py-3 rounded-full flex items-center gap-2 text-sm font-semibold text-amber-300 hover:bg-slate-800/80 transition"
         >
           <Sparkles className="w-4 h-4" />

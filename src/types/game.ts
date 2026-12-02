@@ -8,7 +8,7 @@ export type CollectibleKind =
 
 export type TravelMode = 'walking' | 'train';
 
-export type SceneZone = 'sky' | 'ground' | 'air';
+export type SceneZone = 'sky' | 'ground' | 'air' | 'stairs' | 'doorway';
 
 export interface SceneAnalysis {
   isObstructed: boolean;
@@ -17,6 +17,10 @@ export interface SceneAnalysis {
   variance: number;
   skyRatio: number;
   groundRatio: number;
+  hasStairs: boolean;
+  hasDoorway: boolean;
+  doorSide: 'left' | 'right' | null;
+  isIndoor: boolean;
   timestamp: number;
 }
 
@@ -25,7 +29,13 @@ export interface DarjeelingSite {
   name: string;
   elevation: string;
   coordinates: { lat: number; lng: number };
-  category: 'Heritage' | 'Viewpoint' | 'Monastery' | 'Tea Estate' | 'Nature';
+  category:
+    | 'Heritage'
+    | 'Viewpoint'
+    | 'Monastery'
+    | 'Tea Estate'
+    | 'Nature'
+    | 'Station';
   history: string;
   riddle: string;
   riddleHint: string;
@@ -40,7 +50,7 @@ export interface SpawnedCollectible {
   id: string;
   kind: CollectibleKind;
   zone: SceneZone;
-  /** World-space position relative to camera/anchor */
+  /** World-space position relative to anchor */
   position: { x: number; y: number; z: number };
   /** 0..8 for puzzle pieces, siteId for scroll/cube */
   payloadIndex?: number;
@@ -57,6 +67,15 @@ export interface PuzzleState {
   completedCount: number;
 }
 
+export interface PlayHistoryEntry {
+  id: string;
+  timestamp: number;
+  type: 'collect' | 'scan' | 'unlock' | 'riddle' | 'puzzle' | 'account';
+  title: string;
+  expDelta?: number;
+  coinsDelta?: number;
+}
+
 export interface PlayerState {
   name: string;
   avatarColor: string;
@@ -67,6 +86,7 @@ export interface PlayerState {
   solvedRiddleSiteIds: string[];
   puzzle: PuzzleState;
   travelMode: TravelMode;
+  playHistory: PlayHistoryEntry[];
 }
 
 export interface LeaderboardEntry {

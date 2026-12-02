@@ -114,9 +114,16 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         )}
 
         {isSolved && (
-          <div className="flex items-center justify-center gap-2 text-emerald-300 bg-emerald-500/15 border border-emerald-400/40 rounded-xl px-3 py-2.5 mb-3 text-sm font-semibold">
-            <CheckCircle2 className="w-4 h-4" />
-            Panorama Complete! (+150 EXP & 50 Coins)
+          <div className="bg-emerald-500/15 border border-emerald-400/40 rounded-xl px-3.5 py-3 mb-3 space-y-1.5">
+            <div className="flex items-center justify-center gap-2 text-emerald-300 text-sm font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              Panorama Complete! (+150 EXP &amp; 50 Coins)
+            </div>
+            <p className="text-xs text-slate-200 text-center leading-relaxed">
+              Darjeeling&rsquo;s &ldquo;Queen of the Hills&rdquo; (2,050 m) unites
+              the UNESCO Toy Train spiral, 19th-century tea estates, and golden
+              dawn views of Mount Kangchenjunga (8,586 m).
+            </p>
           </div>
         )}
 

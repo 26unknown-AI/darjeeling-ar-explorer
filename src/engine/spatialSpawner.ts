@@ -1,17 +1,24 @@
 import { DARJEELING_SITES } from '../data/darjeelingSites';
-import { CollectibleKind, SceneZone, SpawnedCollectible } from '../types/game';
+import {
+  CollectibleKind,
+  SceneAnalysis,
+  SceneZone,
+  SpawnedCollectible,
+} from '../types/game';
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // ~137.508 deg
 const TEN_MIN_MS = 10 * 60 * 1000;
 const MAX_SPAWNS_PER_10_MIN = 20;
-const MIN_POISSON_DIST = 1.6;
+const MIN_POISSON_DIST = 1.5;
 
 export class SpatialSpawner {
   private spawnTimestamps: number[] = [];
   private sequenceIndex = 0;
 
   private pruneOldTimestamps(now: number): void {
-    this.spawnTimestamps = this.spawnTimestamps.filter((t) => now - t < TEN_MIN_MS);
+    this.spawnTimestamps = this.spawnTimestamps.filter(
+      (t) => now - t < TEN_MIN_MS
+    );
   }
 
   canSpawn(now = Date.now()): boolean {
@@ -20,14 +27,16 @@ export class SpatialSpawner {
   }
 
   /**
-   * Generates a batch of organically placed collectibles using Golden-Angle +
-   * Poisson-Disc minimum spacing, respecting the 10-minute rate quota.
+   * Generates a batch of organically placed collectibles relative to playerPos,
+   * adapting to detected stairs, doorways, or open sky/ground zones.
    */
   spawnBatch(
     existing: SpawnedCollectible[],
     unlockedScrollIds: string[],
     collectedPuzzlePieces: number[],
-    count = 6
+    count = 6,
+    playerPos: { x: number; z: number } = { x: 0, z: 0 },
+    sceneAnalysis?: SceneAnalysis | null
   ): SpawnedCollectible[] {
     const now = Date.now();
     this.pruneOldTimestamps(now);
@@ -35,18 +44,47 @@ export class SpatialSpawner {
     const active = existing.filter((c) => !c.collected);
     const created: SpawnedCollectible[] = [];
 
+    let stairStepsPlaced = 0;
+    let doorwayPlaced = false;
+
     for (let i = 0; i < count; i++) {
       if (this.spawnTimestamps.length >= MAX_SPAWNS_PER_10_MIN) break;
 
       const kind = this.pickKind(unlockedScrollIds, collectedPuzzlePieces);
-      const zone: SceneZone =
+      let zone: SceneZone =
         kind === 'scroll' || kind === 'boost'
           ? 'sky'
           : kind === 'puzzle' || kind === 'coin'
           ? 'ground'
           : 'air';
 
-      const pos = this.findPoissonPosition([...active, ...created], zone);
+      let pos: { x: number; y: number; z: number } | null = null;
+
+      if (sceneAnalysis?.hasStairs && stairStepsPlaced < 3) {
+        zone = 'stairs';
+        pos = {
+          x: playerPos.x + (stairStepsPlaced - 1) * 0.2,
+          y: -0.35 + stairStepsPlaced * 0.28,
+          z: playerPos.z - (1.8 + stairStepsPlaced * 0.7),
+        };
+        stairStepsPlaced++;
+      } else if (sceneAnalysis?.hasDoorway && !doorwayPlaced) {
+        zone = 'doorway';
+        const sideMult = sceneAnalysis.doorSide === 'left' ? -1 : 1;
+        pos = {
+          x: playerPos.x + sideMult * 1.05,
+          y: 0.05,
+          z: playerPos.z - 2.5,
+        };
+        doorwayPlaced = true;
+      } else {
+        pos = this.findPoissonPosition(
+          [...active, ...created],
+          zone,
+          playerPos
+        );
+      }
+
       if (!pos) continue;
 
       const siteIndex = this.sequenceIndex % DARJEELING_SITES.length;
@@ -98,20 +136,21 @@ export class SpatialSpawner {
 
   private findPoissonPosition(
     others: SpawnedCollectible[],
-    zone: SceneZone
+    zone: SceneZone,
+    playerPos: { x: number; z: number }
   ): { x: number; y: number; z: number } | null {
     for (let attempt = 0; attempt < 16; attempt++) {
       const idx = this.sequenceIndex + attempt + 1;
       const angle = idx * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4;
-      const radius = 2.6 + Math.sqrt((idx % 9) + 1) * 0.9;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
+      const radius = 2.4 + Math.sqrt((idx % 9) + 1) * 0.85;
+      const x = playerPos.x + Math.cos(angle) * radius;
+      const z = playerPos.z + Math.sin(angle) * radius;
       const y =
         zone === 'sky'
-          ? 0.75 + Math.random() * 0.7
+          ? 0.7 + Math.random() * 0.65
           : zone === 'ground'
-          ? -0.65 + Math.random() * 0.35
-          : -0.1 + Math.random() * 0.6;
+          ? -0.6 + Math.random() * 0.32
+          : -0.1 + Math.random() * 0.55;
 
       const tooClose = others.some((o) => {
         const dx = o.position.x - x;
