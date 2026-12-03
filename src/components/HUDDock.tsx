@@ -70,13 +70,17 @@ export const HUDDock: React.FC<HUDDockProps> = ({
     const drag = dragRef.current;
     const rect = panelRef.current?.getBoundingClientRect();
     if (!drag || !rect) return;
+    const minLeft = 8;
+    const maxLeft = Math.max(8, window.innerWidth / 2 - rect.width - 8);
+    const minTop = 64;
+    const maxTop = Math.max(minTop, window.innerHeight - rect.height - 64);
     const left = Math.max(
-      0,
-      Math.min(window.innerWidth - rect.width, drag.left + event.clientX - drag.x)
+      minLeft,
+      Math.min(maxLeft, drag.left + event.clientX - drag.x)
     );
     const top = Math.max(
-      0,
-      Math.min(window.innerHeight - rect.height, drag.top + event.clientY - drag.y)
+      minTop,
+      Math.min(maxTop, drag.top + event.clientY - drag.y)
     );
     setOffset({
       x: drag.originX + left - drag.left,

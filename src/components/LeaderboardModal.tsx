@@ -98,9 +98,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-bold text-white">
-              Explorer Account
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-white sm:text-base">
+                Explorer Account
+              </h2>
+              <p className="text-[10px] font-semibold text-slate-300 sm:text-xs">
+                Ghoom &amp; beyond: Darjeeling AR
+              </p>
+            </div>
           </div>
           <button
             onClick={onClose}

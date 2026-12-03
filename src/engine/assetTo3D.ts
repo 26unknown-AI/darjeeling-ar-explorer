@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { CollectibleKind } from '../types/game';
 
-const RAW_ASSET_PATHS: Record<CollectibleKind, string> = {
+export const RAW_ASSET_PATHS: Record<CollectibleKind, string> = {
   boost: '/assets/raw/rush.png',
   coin: '/assets/raw/coin.png',
   cube: '/assets/raw/mystery-box.png',
@@ -245,7 +245,10 @@ export async function loadExtractedTexture(
       textureCache.set(kind, tex);
       resolve(tex);
     };
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      console.warn(`Failed to load collectible artwork: ${RAW_ASSET_PATHS[kind]}`);
+      resolve(null);
+    };
     img.src = RAW_ASSET_PATHS[kind];
   });
 }

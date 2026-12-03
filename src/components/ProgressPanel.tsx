@@ -53,13 +53,20 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
     const drag = dragRef.current;
     const rect = panelRef.current?.getBoundingClientRect();
     if (!drag || !rect) return;
+    const minLeft = Math.min(
+      window.innerWidth / 2 + 8,
+      Math.max(8, window.innerWidth - rect.width - 8)
+    );
+    const maxLeft = Math.max(minLeft, window.innerWidth - rect.width - 8);
+    const minTop = 64;
+    const maxTop = Math.max(minTop, window.innerHeight - rect.height - 64);
     const left = Math.max(
-      0,
-      Math.min(window.innerWidth - rect.width, drag.left + event.clientX - drag.x)
+      minLeft,
+      Math.min(maxLeft, drag.left + event.clientX - drag.x)
     );
     const top = Math.max(
-      0,
-      Math.min(window.innerHeight - rect.height, drag.top + event.clientY - drag.y)
+      minTop,
+      Math.min(maxTop, drag.top + event.clientY - drag.y)
     );
     setOffset({
       x: drag.originX + left - drag.left,
@@ -71,7 +78,7 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
     <aside
       ref={panelRef}
       aria-label="Your Progress"
-      className={`absolute right-3 top-1/2 z-20 max-h-[78vh] -translate-y-1/2 overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl transition-[width,transform] duration-300 ${
+      className={`absolute right-3 top-1/2 z-30 max-h-[78vh] -translate-y-1/2 overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl transition-[width,transform] duration-300 ${
         expanded ? 'w-52' : 'w-14'
       }`}
       style={{ transform: `translate(${offset.x}px, calc(-50% + ${offset.y}px))` }}

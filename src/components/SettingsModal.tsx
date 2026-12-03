@@ -83,14 +83,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-2 backdrop-blur-md sm:items-center sm:p-4">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
-        className="w-full max-w-md rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl"
+        className="my-auto max-h-[calc(100dvh-1rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-white/15 bg-slate-950/90 p-4 text-white shadow-2xl backdrop-blur-xl sm:p-5"
       >
-        <header className="mb-4 flex items-center justify-between">
+        <header className="mb-3 flex items-center justify-between sm:mb-4">
           <div className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-emerald-200" />
             <h2 id="settings-title" className="text-lg font-bold">
@@ -107,9 +107,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </header>
 
-        <div className="space-y-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3">
-            <div>
+            <div className="min-w-0 pr-2">
               <p className="text-sm font-semibold">Music</p>
               <p className="text-xs text-slate-400">
                 {musicLibraryError
@@ -128,7 +128,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               aria-label="Music"
               disabled={busy || !musicTracks || musicTracks.length === 0}
               onClick={handleMusicChange}
-              className={toggleClass(settings.musicEnabled)}
+              className={`${toggleClass(settings.musicEnabled)} shrink-0`}
             >
               <span
                 className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${
@@ -139,7 +139,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3">
-            <div>
+            <div className="min-w-0 pr-2">
               <p className="text-sm font-semibold">Sound Effects</p>
               <p className="text-xs text-slate-400">Play collectible sounds</p>
             </div>
@@ -154,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   soundEffectsEnabled: !settings.soundEffectsEnabled,
                 })
               }
-              className={toggleClass(settings.soundEffectsEnabled)}
+              className={`${toggleClass(settings.soundEffectsEnabled)} shrink-0`}
             >
               <span
                 className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${
@@ -165,7 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3">
-            <div>
+            <div className="min-w-0 pr-2">
               <p className="text-sm font-semibold">Camera Feed</p>
               <p className="text-xs text-slate-400">Show the live AR background</p>
             </div>
@@ -180,7 +180,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   showCameraFeed: !settings.showCameraFeed,
                 })
               }
-              className={toggleClass(settings.showCameraFeed)}
+              className={`${toggleClass(settings.showCameraFeed)} shrink-0`}
             >
               <span
                 className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${
@@ -191,8 +191,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-5 border-t border-white/10 pt-4">
-          <h3 className="text-sm font-bold text-rose-800">Account</h3>
+        <div className="mt-4 border-t border-white/10 pt-3 sm:mt-5 sm:pt-4">
+          <h3 className="text-sm font-bold text-rose-200">Account</h3>
           {!confirmDelete ? (
             <button
               type="button"

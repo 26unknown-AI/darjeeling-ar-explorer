@@ -3,16 +3,14 @@ import * as THREE from 'three';
 import {
   AlertTriangle,
   CameraOff,
-  Crosshair,
   Footprints,
-  Grip,
   Radar,
   Sparkles,
 } from 'lucide-react';
 import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
 import { MotionController } from '../engine/motionController';
 import { SceneAnalyzer } from '../engine/sceneAnalyzer';
-import { loadExtractedImageDataUrl } from '../engine/assetTo3D';
+import { RAW_ASSET_PATHS } from '../engine/assetTo3D';
 import {
   CollectibleKind,
   DarjeelingSite,
@@ -58,15 +56,6 @@ interface RadialBurst {
   color: string;
   reward: string;
 }
-
-const ASSET_IMAGES: Record<CollectibleKind, string> = {
-  boost: '/assets/raw/rush.png',
-  coin: '/assets/raw/coin.png',
-  cube: '/assets/raw/mystery-box.png',
-  exp: '/assets/raw/exp.png',
-  puzzle: '/assets/raw/puzzle.png',
-  scroll: '/assets/raw/scroll.png',
-};
 
 const KIND_STYLES: Record<
   CollectibleKind,
@@ -187,6 +176,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const worldPosRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const claimedIdsRef = useRef<Set<string>>(new Set());
+  const failedAssetKindsRef = useRef<Set<CollectibleKind>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
   const boostActiveRef = useRef(boostActive);
@@ -199,14 +189,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     x: 0,
     y: 0,
   });
-  const leftPanelDragRef = useRef<{
-    active: boolean;
-    x: number;
-    y: number;
-    originX: number;
-    originY: number;
-  }>({ active: false, x: 0, y: 0, originX: 0, originY: 0 });
-
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<SceneAnalysis | null>(null);
   const [sprites, setSprites] = useState<ProjectedSprite[]>([]);
@@ -215,11 +197,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     lat: number | null;
     lng: number | null;
   }>({ lat: null, lng: null });
-  const [simId, setSimId] = useState<string>('');
-  const [locationError, setLocationError] = useState<string | null>(null);
-  const [leftPanelOffset, setLeftPanelOffset] = useState({ x: 0, y: 0 });
-  const [preparedAssets, setPreparedAssets] =
-    useState<Record<CollectibleKind, string>>(ASSET_IMAGES);
+  const [failedAssetKinds, setFailedAssetKinds] = useState<
+    Partial<Record<CollectibleKind, boolean>>
+  >({});
   boostActiveRef.current = boostActive;
   soundEffectsEnabledRef.current = soundEffectsEnabled;
 
@@ -251,25 +231,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   useEffect(() => {
     onCollectRef.current = onCollect;
   }, [onCollect]);
-
-  useEffect(() => {
-    let active = true;
-    const entries = Object.entries(ASSET_IMAGES) as [
-      CollectibleKind,
-      string
-    ][];
-    Promise.all(
-      entries.map(async ([kind, original]) => [
-        kind,
-        (await loadExtractedImageDataUrl(kind)) ?? original,
-      ] as const)
-    ).then((loaded) => {
-      if (active) setPreparedAssets(Object.fromEntries(loaded) as Record<CollectibleKind, string>);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Keyboard WASD / Arrow movement
   useEffect(() => {
@@ -544,43 +505,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     return best;
   }, [gpsCoords.lat, gpsCoords.lng]);
 
-  const handleSimulatorChange = (val: string) => {
-    setSimId(val);
-    if (!val) {
-      motionRef.current.setSimulatedLocation(null, null, null);
-      return;
-    }
-    const station = DHR_STATIONS.find((s) => s.id === val);
-    if (station) {
-      motionRef.current.setSimulatedLocation(
-        station.id,
-        station.coordinates.lat,
-        station.coordinates.lng
-      );
-      return;
-    }
-    const site = DARJEELING_SITES.find((s) => s.id === val);
-    if (site) {
-      motionRef.current.setSimulatedLocation(
-        site.id,
-        site.coordinates.lat,
-        site.coordinates.lng
-      );
-    }
-  };
-
-  const handleRecenter = async () => {
-    try {
-      await motionRef.current.recenterCurrentLocation();
-      setSimId('');
-      setLocationError(null);
-    } catch (error) {
-      setLocationError(
-        error instanceof Error ? error.message : 'Could not get your current location.'
-      );
-    }
-  };
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   };
@@ -598,32 +522,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     dragRef.current.active = false;
   };
 
-  const handleLeftPanelPointerDown = (
-    event: React.PointerEvent<HTMLButtonElement>
-  ) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    leftPanelDragRef.current = {
-      active: true,
-      x: event.clientX,
-      y: event.clientY,
-      originX: leftPanelOffset.x,
-      originY: leftPanelOffset.y,
-    };
-  };
-
-  const handleLeftPanelPointerMove = (
-    event: React.PointerEvent<HTMLButtonElement>
-  ) => {
-    const drag = leftPanelDragRef.current;
-    if (!drag.active) return;
-    setLeftPanelOffset({
-      x: drag.originX + event.clientX - drag.x,
-      y: drag.originY + event.clientY - drag.y,
-    });
-  };
-
-  const handleLeftPanelPointerUp = () => {
-    leftPanelDragRef.current.active = false;
+  const handleAssetError = (kind: CollectibleKind) => {
+    if (failedAssetKindsRef.current.has(kind)) return;
+    failedAssetKindsRef.current.add(kind);
+    console.warn(`Failed to load collectible artwork: ${RAW_ASSET_PATHS[kind]}`);
+    setFailedAssetKinds((current) => ({ ...current, [kind]: true }));
   };
 
   const activeCount = collectibles.filter((c) => !c.collected).length;
@@ -695,11 +598,20 @@ export const ARViewport: React.FC<ARViewportProps> = ({
               }}
               className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/45 p-2 shadow-xl ring-1 ring-white/10 backdrop-blur-md ${style.glow}`}
             >
-              <img
-                src={preparedAssets[sp.kind]}
-                alt={style.label}
-                className="pointer-events-none h-full w-full rounded-full object-contain p-2 drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
-              />
+              {failedAssetKinds[sp.kind] ? (
+                <span className="px-1 text-center text-xs font-bold text-white">
+                  {style.label}
+                </span>
+              ) : (
+                <img
+                  src={RAW_ASSET_PATHS[sp.kind]}
+                  alt={style.label}
+                  onError={() => handleAssetError(sp.kind)}
+                  className={`pointer-events-none h-full w-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
+                    sp.kind === 'puzzle' ? 'mix-blend-multiply' : ''
+                  }`}
+                />
+              )}
               <span
                 className={`absolute -bottom-3 rounded-full border border-white/15 bg-slate-950/85 px-2 py-0.5 text-[10px] font-bold text-white shadow-md whitespace-nowrap`}
               >
@@ -731,82 +643,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         ))}
       </div>
 
-      {/* GPS controls */}
-      <div
-        className="absolute top-16 left-3 z-20 flex flex-col gap-1 sm:left-4"
-        style={{
-          transform: `translate(${leftPanelOffset.x}px, ${leftPanelOffset.y}px)`,
-        }}
-      >
-        <button
-          type="button"
-          onPointerDown={handleLeftPanelPointerDown}
-          onPointerMove={handleLeftPanelPointerMove}
-          onPointerUp={handleLeftPanelPointerUp}
-          onPointerCancel={handleLeftPanelPointerUp}
-          className="hud-glass flex w-fit touch-none items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold text-slate-300"
-          aria-label="Drag location controls"
-          title="Drag to reposition location controls"
-        >
-          <Grip className="h-3 w-3" />
-          Location
-        </button>
-        <div className="flex flex-wrap items-center gap-2">
-        <div className="hud-glass rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-slate-200">
-          <select
-            value={simId}
-            onChange={(e) => handleSimulatorChange(e.target.value)}
-            aria-label="GPS Location Simulator"
-            className="bg-transparent text-[11px] text-slate-100 focus:outline-none cursor-pointer max-w-[155px]"
-          >
-            <option value="" className="bg-slate-900">
-              Simulate location
-            </option>
-            <optgroup label="DHR Gateway Stations" className="bg-slate-900">
-              {DHR_STATIONS.map((s) => (
-                <option key={s.id} value={s.id} className="bg-slate-900">
-                  Sim: {s.name}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Darjeeling Sites" className="bg-slate-900">
-              {DARJEELING_SITES.map((s) => (
-                <option key={s.id} value={s.id} className="bg-slate-900">
-                  Sim: {s.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </div>
-        <button
-          type="button"
-          onClick={handleRecenter}
-          aria-label="Center on my current location"
-          title="Center on my current location"
-          className="hud-glass flex h-9 w-9 items-center justify-center rounded-full text-slate-100 transition hover:bg-slate-800/80 active:scale-95"
-        >
-          <Crosshair className="h-5 w-5" />
-        </button>
-
-        {(analysis?.hasStairs || analysis?.hasDoorway) && (
-          <span className="hud-glass rounded-full px-2.5 py-1 text-[10px] font-semibold text-cyan-300">
-            {analysis.hasStairs ? 'Stairs Detected' : 'Doorway Detected'}
-          </span>
-        )}
-        </div>
-      </div>
-      {locationError && (
-        <div
-          role="alert"
-          className="absolute left-3 top-28 z-20 max-w-xs rounded-xl bg-slate-950/85 px-3 py-2 text-xs text-amber-200 shadow-lg"
-        >
-          {locationError}
-        </div>
-      )}
-
       {/* Obstruction Warning */}
       {analysis?.isObstructed && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-sm w-[90%] hud-glass rounded-xl px-4 py-2 flex items-center gap-2 text-amber-300 text-xs shadow-lg">
+        <div className="absolute left-1/2 top-[10.5rem] z-40 flex w-[90%] max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2 text-xs text-amber-300 shadow-lg hud-glass">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{analysis.obstructionReason}</span>
         </div>
@@ -814,7 +653,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       {/* Camera Fallback Notice */}
       {cameraError && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 max-w-md w-[90%] hud-glass rounded-xl px-3.5 py-2 flex items-center gap-2 text-slate-200 text-xs">
+        <div className="absolute left-1/2 top-[10.5rem] z-40 flex w-[90%] max-w-md -translate-x-1/2 items-center gap-2 rounded-xl px-3.5 py-2 text-xs text-slate-200 hud-glass">
           <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
             {cameraError} Move with WASD, arrow keys, or Step Forward to collect.
@@ -823,7 +662,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       )}
 
       {/* Bottom-Left: GPS-Gated Landmark / Station Scanner */}
-      <div className="absolute bottom-32 left-4 sm:bottom-5 sm:left-5 z-30">
+      <div className="absolute bottom-5 left-1/2 z-40 max-w-[calc(100vw-2rem)] -translate-x-1/2">
         {nearbyTarget ? (
           <button
             type="button"
@@ -837,12 +676,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           </button>
         ) : (
           <div
-            title="Walk to one of the 10 Darjeeling sites or Sukna/Tindharia/Kurseong station (or use the GPS Simulator) to unlock Scan"
-            className="hud-glass px-3 py-2 rounded-2xl flex items-center gap-1.5 text-[11px] text-slate-400 opacity-75"
+            title="Walk to a Darjeeling site or DHR station to unlock Scan"
+            className="hud-glass flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-[11px] text-slate-400 opacity-75"
           >
             <Radar className="w-5 h-5" />
-            <span className="hidden sm:inline">Scan (GPS at Site/Station)</span>
-            <span className="sm:hidden">Scan Locked</span>
+            <span>Scan (GPS at Site/Station)</span>
           </div>
         )}
       </div>
