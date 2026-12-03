@@ -66,6 +66,21 @@ const JOURNAL_SLUGS: Record<string, string> = {
   'batasia-loop': 'batasia-loop',
   'tiger-hill': 'tiger-hill',
   'happy-valley-tea': 'happy-valley',
+  'hmi-darjeeling': 'hmi-darjeeling',
+  'peace-pagoda': 'peace-pagoda',
+};
+
+const JOURNAL_EXTRA_SLUGS: Record<string, string[]> = {
+  'ghoom-station-monastery': ['ghoom', 'ghoom-monastery', 'ghoom-station-monastery'],
+  'padmaja-naidu-zoo': ['padmaja-naidu', 'padma-zoo', 'padmaja-naidu-zoo'],
+  'lloyd-botanical-garden': ['lloyd-botanical-garden', 'botanical-garden'],
+  'chowrasta-mall': ['chowrasta', 'mall', 'chowrasta-mall'],
+  'dhr-toy-train': ['dhr-toy-train', 'toy-train'],
+  'batasia-loop': ['batasia', 'batasia-loop'],
+  'tiger-hill': ['tiger-hill'],
+  'happy-valley-tea': ['happy-valley', 'happy-valley-tea'],
+  'hmi-darjeeling': ['hmi', 'hmi-darjeeling'],
+  'peace-pagoda': ['peace-pagoda'],
 };
 
 const SITE_COVER_IMAGES: Record<string, string> = {};
@@ -85,12 +100,32 @@ const JOURNAL_IMAGES_BY_SLUG = JOURNAL_IMAGE_ENTRIES.reduce<
 >((groupedImages, [path, imageUrl]) => {
   const segments = path.split('/');
   const journalFolderIndex = segments.indexOf('journal');
+  if (journalFolderIndex + 2 >= segments.length) {
+    return groupedImages;
+  }
   const slug = segments[journalFolderIndex + 1];
   if (slug) {
     (groupedImages[slug] ??= []).push(imageUrl);
   }
   return groupedImages;
 }, {});
+
+const JOURNAL_EXTRA_IMAGES: Record<string, string> = {};
+for (const site of SCROLL_JOURNAL_SITES) {
+  const expectedFilenames = new Set(
+    (JOURNAL_EXTRA_SLUGS[site.id] ?? []).map((slug) => `${slug}-extra`)
+  );
+  const match = JOURNAL_IMAGE_ENTRIES.find(([path]) => {
+    const filename = path
+      .slice(path.lastIndexOf('/') + 1)
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase();
+    return expectedFilenames.has(filename);
+  });
+  if (match) {
+    JOURNAL_EXTRA_IMAGES[site.id] = match[1];
+  }
+}
 
 interface ScrollJournalModalProps {
   unlockedPagesBySite: Record<string, number[]>;
@@ -151,9 +186,13 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
     ? SCROLL_JOURNAL_DOCUMENTS[selectedSite.id]?.[selectedPageNumber - 1]
     : undefined;
   const selectedPagePhoto = selectedSite
-    ? JOURNAL_IMAGES_BY_SLUG[JOURNAL_SLUGS[selectedSite.id]]?.[
+    ? (selectedPageNumber === 1
+        ? JOURNAL_EXTRA_IMAGES[selectedSite.id]
+        : undefined) ??
+      JOURNAL_IMAGES_BY_SLUG[JOURNAL_SLUGS[selectedSite.id]]?.[
         selectedPageNumber - 1
-      ] ?? SITE_COVER_IMAGES[selectedSite.id]
+      ] ??
+      SITE_COVER_IMAGES[selectedSite.id]
     : undefined;
   const selectedPageUnlocked = selectedSite
     ? (unlockedPagesBySite[selectedSite.id] ?? []).includes(selectedPageNumber)

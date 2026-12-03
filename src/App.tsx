@@ -112,6 +112,39 @@ function makeSessionRecord(
   };
 }
 
+function findNextIncompletePuzzlePieces(
+  puzzles: Record<string, SinglePuzzleProgress>
+): {
+  puzzleId: string;
+  collectedPieceIndexes: number[];
+  missingPieceIndexes: number[];
+} | null {
+  for (const puzzle of VINTAGE_PUZZLES) {
+    const progress = puzzles[puzzle.id];
+    if (progress?.completed) continue;
+
+    const collectedPieceIndexes = Array.from(
+      new Set(
+        (progress?.collectedPieces ?? []).filter(
+          (pieceIndex) =>
+            Number.isInteger(pieceIndex) && pieceIndex >= 0 && pieceIndex < 9
+        )
+      )
+    );
+    const missingPieceIndexes = Array.from({ length: 9 }, (_, index) => index)
+      .filter((pieceIndex) => !collectedPieceIndexes.includes(pieceIndex));
+
+    if (missingPieceIndexes.length > 0) {
+      return {
+        puzzleId: puzzle.id,
+        collectedPieceIndexes,
+        missingPieceIndexes,
+      };
+    }
+  }
+  return null;
+}
+
 const StartScreen: React.FC<{
   fading: boolean;
   onStart: () => void;
@@ -201,9 +234,12 @@ export function App() {
     lng: number | null;
   }>({ lat: null, lng: null });
   const [toast, setToast] = useState<string | null>(null);
-  const [phonePortrait, setPhonePortrait] = useState(false);
+  const [wideViewport, setWideViewport] = useState(() =>
+    window.matchMedia('(min-aspect-ratio: 1/1)').matches
+  );
 
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
+  const initialSpawnRequestedRef = useRef(false);
 
   useEffect(() => {
     if (!session) return;
@@ -224,10 +260,8 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
-    const query = window.matchMedia(
-      '(max-width: 767px) and (orientation: portrait)'
-    );
-    const updateOrientation = () => setPhonePortrait(query.matches);
+    const query = window.matchMedia('(min-aspect-ratio: 1/1)');
+    const updateOrientation = () => setWideViewport(query.matches);
     updateOrientation();
     query.addEventListener('change', updateOrientation);
     return () => query.removeEventListener('change', updateOrientation);
@@ -278,17 +312,12 @@ export function App() {
   const handleDeleteAccount = async () => {
     await deleteAccountAndAllData(session);
     setSession(null);
+    initialSpawnRequestedRef.current = false;
     setPlayer(createFreshPlayer());
     setCollectibles([]);
     setHasStarted(false);
     setStartFading(false);
     setActiveModal(null);
-  };
-
-  const activePuzzle = player.puzzles[player.activePuzzleId] ?? {
-    collectedPieces: [],
-    boardSlots: Array(9).fill(null),
-    completed: false,
   };
 
   const spawnMore = useCallback(
@@ -299,10 +328,13 @@ export function App() {
     ) => {
       const boostActive =
         player.boostUntil !== null && player.boostUntil > Date.now();
+      const puzzlePieces =
+        findNextIncompletePuzzlePieces(player.puzzles)?.collectedPieceIndexes ??
+        Array.from({ length: 9 }, (_, index) => index);
       setCollectibles((prev) => {
         const batch = spawnerRef.current.spawnBatch(
           prev,
-          activePuzzle.collectedPieces,
+          puzzlePieces,
           7,
           playerPos,
           analysis,
@@ -312,14 +344,24 @@ export function App() {
         return [...prev.filter((c) => !c.collected), ...batch];
       });
     },
-    [activePuzzle.collectedPieces, player.boostUntil]
+    [player.boostUntil, player.puzzles]
   );
 
+  const handleDespawn = useCallback((id: string) => {
+    setCollectibles((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
   useEffect(() => {
-    if (session && collectibles.length === 0) {
+    if (
+      session &&
+      hasStarted &&
+      collectibles.length === 0 &&
+      !initialSpawnRequestedRef.current
+    ) {
+      initialSpawnRequestedRef.current = true;
       spawnMore();
     }
-  }, [session, collectibles.length, spawnMore]);
+  }, [session, hasStarted, collectibles.length, spawnMore]);
 
   // Refresh boost timer HUD every second when active
   const [, setTick] = useState(0);
@@ -331,9 +373,7 @@ export function App() {
 
   const handleCollect = useCallback(
     (item: SpawnedCollectible) => {
-      setCollectibles((prev) =>
-        prev.map((c) => (c.id === item.id ? { ...c, collected: true } : c))
-      );
+      setCollectibles((prev) => prev.filter((c) => c.id !== item.id));
 
       const mult =
         player.boostUntil && player.boostUntil > Date.now() ? 2 : 1;
@@ -394,36 +434,49 @@ export function App() {
         case 'puzzle': {
           const expGain = 20 * mult;
           const coinsGain = 10 * mult;
+          const canAwardPiece =
+            findNextIncompletePuzzlePieces(player.puzzles) !== null;
           setPlayer((p) => {
-            const targetPuzzleId =
-              VINTAGE_PUZZLES.find(
-                (vp) => (p.puzzles[vp.id]?.collectedPieces.length ?? 0) < 9
-              )?.id ?? p.activePuzzleId;
-            const cur = p.puzzles[targetPuzzleId] ?? {
+            const target = findNextIncompletePuzzlePieces(p.puzzles);
+            if (!target) {
+              return {
+                ...p,
+                exp: p.exp + expGain,
+                coins: p.coins + coinsGain,
+                playHistory: [
+                  makeSessionRecord(
+                    'AR Field',
+                    1,
+                    expGain,
+                    coinsGain,
+                    'Collected Puzzle Reward'
+                  ),
+                  ...p.playHistory.slice(0, 49),
+                ],
+              };
+            }
+
+            const cur = p.puzzles[target.puzzleId] ?? {
               collectedPieces: [],
               boardSlots: Array(9).fill(null),
               completed: false,
             };
-            const missing = Array.from({ length: 9 }, (_, i) => i).filter(
-              (i) => !cur.collectedPieces.includes(i)
-            );
+            const missing = target.missingPieceIndexes;
             const pieceIdx =
-              missing.length > 0
-                ? missing[Math.floor(Math.random() * missing.length)]
-                : item.payloadIndex ?? 0;
-            const already = cur.collectedPieces.includes(pieceIdx);
-            const nextPuzzle: SinglePuzzleProgress = already
-              ? cur
-              : {
-                  ...cur,
-                  collectedPieces: [...cur.collectedPieces, pieceIdx],
-                };
+              typeof item.payloadIndex === 'number' &&
+              missing.includes(item.payloadIndex)
+                ? item.payloadIndex
+                : missing[Math.floor(Math.random() * missing.length)];
+            const nextPuzzle: SinglePuzzleProgress = {
+              ...cur,
+              collectedPieces: [...target.collectedPieceIndexes, pieceIdx],
+            };
             return {
               ...p,
               exp: p.exp + expGain,
               coins: p.coins + coinsGain,
-              activePuzzleId: targetPuzzleId,
-              puzzles: { ...p.puzzles, [targetPuzzleId]: nextPuzzle },
+              activePuzzleId: target.puzzleId,
+              puzzles: { ...p.puzzles, [target.puzzleId]: nextPuzzle },
               playHistory: [
                 makeSessionRecord(
                   'AR Field',
@@ -436,7 +489,11 @@ export function App() {
               ],
             };
           });
-          showToast(`Vintage Puzzle Piece! +${expGain} EXP • +${coinsGain} Coins`);
+          showToast(
+            canAwardPiece
+              ? `Vintage Puzzle Piece! +${expGain} EXP • +${coinsGain} Coins`
+              : `All 81 puzzle pieces collected! +${expGain} EXP • +${coinsGain} Coins`
+          );
           break;
         }
         case 'scroll': {
@@ -516,7 +573,7 @@ export function App() {
         }
       }
     },
-    [player.boostUntil, showToast]
+    [player.boostUntil, player.puzzles, showToast]
   );
 
   const handleClaimScan = (target: NearbyTarget) => {
@@ -751,6 +808,7 @@ export function App() {
       <AuthGateModal
         initialPlayer={createFreshPlayer()}
         onAuthenticated={(newSession, loadedState) => {
+          initialSpawnRequestedRef.current = false;
           setSession(newSession);
           setPlayer(loadedState ?? createFreshPlayer(newSession.name));
           setCollectibles([]);
@@ -763,9 +821,20 @@ export function App() {
     return <StartScreen fading={startFading} onStart={handleStart} />;
   }
 
-  const completedPuzzlesCount = Object.values(player.puzzles).filter(
-    (p) => p.completed
+  const completedPuzzlesCount = VINTAGE_PUZZLES.filter(
+    (puzzle) => player.puzzles[puzzle.id]?.completed
   ).length;
+  const collectedJigsawPiecesCount = VINTAGE_PUZZLES.reduce(
+    (total, puzzle) => {
+      const collectedPieces = player.puzzles[puzzle.id]?.collectedPieces ?? [];
+      const validPieceIndexes = collectedPieces.filter(
+        (pieceIndex) =>
+          Number.isInteger(pieceIndex) && pieceIndex >= 0 && pieceIndex < 9
+      );
+      return total + new Set(validPieceIndexes).size;
+    },
+    0
+  );
   const unlockedPagesCount = SCROLL_JOURNAL_SITES.reduce(
     (sum, site) =>
       sum +
@@ -777,10 +846,17 @@ export function App() {
   );
 
   return (
-    <main className="relative w-full h-full overflow-hidden bg-slate-950">
+    <main className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-950">
+      <div
+        className="relative h-full w-full overflow-hidden bg-slate-950"
+        style={{
+          width: wideViewport ? 'min(100vw, 56.25vh)' : '100vw',
+        }}
+      >
       <ARViewport
         collectibles={collectibles}
         onCollect={handleCollect}
+        onDespawn={handleDespawn}
         onRequestRespawn={spawnMore}
         onOpenScanner={(target) => setScannerTarget(target)}
         onGpsCoordsChange={setGpsCoords}
@@ -801,6 +877,7 @@ export function App() {
         player={player}
         completedPuzzles={completedPuzzlesCount}
         totalPuzzles={VINTAGE_PUZZLES.length}
+        collectedJigsawPieces={collectedJigsawPiecesCount}
         unlockedPages={unlockedPagesCount}
         totalPages={SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT}
       />
@@ -816,7 +893,7 @@ export function App() {
       />
 
       {toast && (
-        <div className="fixed bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-40 hud-glass px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-amber-300 shadow-xl pointer-events-none">
+        <div className="absolute bottom-28 sm:bottom-24 left-1/2 -translate-x-1/2 z-40 hud-glass px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-amber-300 shadow-xl pointer-events-none">
           {toast}
         </div>
       )}
@@ -853,12 +930,14 @@ export function App() {
           session={session}
           onUpdateName={(name) => setPlayer((p) => ({ ...p, name }))}
           onLoggedOut={() => {
+            initialSpawnRequestedRef.current = false;
             setSession(null);
             setActiveModal(null);
             setHasStarted(false);
             setStartFading(false);
           }}
           onAccountDeleted={() => {
+            initialSpawnRequestedRef.current = false;
             setSession(null);
             setPlayer(createFreshPlayer());
             setCollectibles([]);
@@ -906,15 +985,17 @@ export function App() {
           onClose={handleCloseRiddle}
         />
       )}
+      </div>
 
-      {phonePortrait && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/95 px-6 text-center text-white">
+      {wideViewport && (
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/90 px-6 text-center text-white backdrop-blur-md">
           <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-white/20 bg-white/10">
             <span className="text-4xl" aria-hidden="true">↻</span>
           </div>
-          <h2 className="text-2xl font-bold">Rotate to Landscape</h2>
+          <h2 className="text-2xl font-bold">Switch to Portrait</h2>
           <p className="mt-2 max-w-xs text-sm text-slate-300">
-            Ghoom &amp; beyond: Darjeeling AR is designed for a wide, immersive view.
+            The Darjeeling AR stage uses three vertical collectible columns.
+            Rotate your device or narrow the browser to continue.
           </p>
           <div className="mt-6 flex gap-3">
             <button

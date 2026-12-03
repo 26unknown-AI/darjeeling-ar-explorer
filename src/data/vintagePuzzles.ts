@@ -1,5 +1,10 @@
 import { VintagePuzzle } from '../types/game';
 
+const VINTAGE_PUZZLE_IMAGES = import.meta.glob(
+  '../assets/puzzles/*.{png,jpg,jpeg,webp}',
+  { eager: true, import: 'default' }
+) as Record<string, string>;
+
 function makeVintagePlate(
   title: string,
   year: string,
@@ -44,6 +49,30 @@ function makeVintagePlate(
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+function getVintagePuzzleImage(
+  puzzleNumber: number,
+  title: string,
+  year: string,
+  motif: Parameters<typeof makeVintagePlate>[2],
+  sepia1: string,
+  sepia2: string
+): string {
+  const expectedFilename = `vintage-${String(puzzleNumber).padStart(2, '0')}`;
+  const acceptedFilenames = new Set([
+    expectedFilename,
+    `vintage${puzzleNumber}`,
+  ]);
+  const image = Object.entries(VINTAGE_PUZZLE_IMAGES).find(([path]) => {
+    const filename = path
+      .slice(path.lastIndexOf('/') + 1)
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase();
+    return acceptedFilenames.has(filename);
+  })?.[1];
+
+  return image ?? makeVintagePlate(title, year, motif, sepia1, sepia2);
+}
+
 export const VINTAGE_PUZZLES: VintagePuzzle[] = [
   {
     id: 'vp-1-agony-point',
@@ -62,7 +91,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Signal Post',
       'Valley Floor',
     ],
-    imageUrl: makeVintagePlate('Agony Point Loop', '1892', 'train', '#292524', '#78350f'),
+    imageUrl: getVintagePuzzleImage(1, 'Agony Point Loop', '1892', 'train', '#292524', '#78350f'),
   },
   {
     id: 'vp-2-old-observatory',
@@ -81,7 +110,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Incense Stand',
       'Terrace Base',
     ],
-    imageUrl: makeVintagePlate('Observatory Ridge', '1888', 'monastery', '#1c1917', '#713f12'),
+    imageUrl: getVintagePuzzleImage(2, 'Observatory Ridge', '1888', 'monastery', '#1c1917', '#713f12'),
   },
   {
     id: 'vp-3-chowk-bazaar',
@@ -100,7 +129,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Brass Pots',
       'Tea Porters',
     ],
-    imageUrl: makeVintagePlate('Old Chowk Bazaar', '1904', 'market', '#27272a', '#854d0e'),
+    imageUrl: getVintagePuzzleImage(3, 'Old Chowk Bazaar', '1904', 'market', '#27272a', '#854d0e'),
   },
   {
     id: 'vp-4-rangit-ropeway',
@@ -119,7 +148,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Rangit Rapids',
       'Shore Pines',
     ],
-    imageUrl: makeVintagePlate('Rangit Suspension Bridge', '1911', 'bridge', '#1e293b', '#78350f'),
+    imageUrl: getVintagePuzzleImage(4, 'Rangit Suspension Bridge', '1911', 'bridge', '#1e293b', '#78350f'),
   },
   {
     id: 'vp-5-first-flush-pluckers',
@@ -138,7 +167,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Tea Buds',
       'Lower Slope',
     ],
-    imageUrl: makeVintagePlate('First Flush Terraces', '1898', 'tea', '#14532d', '#713f12'),
+    imageUrl: getVintagePuzzleImage(5, 'First Flush Terraces', '1898', 'tea', '#14532d', '#713f12'),
   },
   {
     id: 'vp-6-senchal-lakes',
@@ -157,7 +186,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Fern Bank',
       'Pump House',
     ],
-    imageUrl: makeVintagePlate('Senchal Reservoirs', '1910', 'forest', '#1e293b', '#3f6212'),
+    imageUrl: getVintagePuzzleImage(6, 'Senchal Reservoirs', '1910', 'forest', '#1e293b', '#3f6212'),
   },
   {
     id: 'vp-7-victoria-planters-club',
@@ -176,7 +205,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Stone Plinth',
       'Garden Hedge',
     ],
-    imageUrl: makeVintagePlate("Planters' Club", '1901', 'mall', '#292524', '#6b21a8'),
+    imageUrl: getVintagePuzzleImage(7, "Planters' Club", '1901', 'mall', '#292524', '#6b21a8'),
   },
   {
     id: 'vp-8-kangchenjunga-plate',
@@ -195,7 +224,7 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Valley Shadow',
       'Foreground Pine',
     ],
-    imageUrl: makeVintagePlate('Kangchenjunga 1899', '1899', 'peak', '#0f172a', '#78350f'),
+    imageUrl: getVintagePuzzleImage(8, 'Kangchenjunga 1899', '1899', 'peak', '#0f172a', '#78350f'),
   },
   {
     id: 'vp-9-ghoom-dawn-mist',
@@ -214,6 +243,6 @@ export const VINTAGE_PUZZLES: VintagePuzzle[] = [
       'Valley Fog',
       'Stone Marker',
     ],
-    imageUrl: makeVintagePlate('Jalapahar Dawn', '1908', 'sunrise', '#1e1b4b', '#92400e'),
+    imageUrl: getVintagePuzzleImage(9, 'Jalapahar Dawn', '1908', 'sunrise', '#1e1b4b', '#92400e'),
   },
 ];

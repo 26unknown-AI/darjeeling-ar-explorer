@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Grip,
   MapPinned,
+  Puzzle,
   Sparkles,
 } from 'lucide-react';
 import { PlayerState } from '../types/game';
@@ -12,6 +13,7 @@ interface ProgressPanelProps {
   player: PlayerState;
   completedPuzzles: number;
   totalPuzzles: number;
+  collectedJigsawPieces: number;
   unlockedPages: number;
   totalPages: number;
 }
@@ -20,6 +22,7 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
   player,
   completedPuzzles,
   totalPuzzles,
+  collectedJigsawPieces,
   unlockedPages,
   totalPages,
 }) => {
@@ -144,12 +147,17 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
           </div>
           <div className="flex items-center justify-between text-slate-200">
             <span className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-violet-300" />
-              Puzzles
+              <Puzzle className="h-4 w-4 text-violet-300" />
+              Jigsaw pieces
             </span>
-            <strong>
-              {completedPuzzles}/{totalPuzzles}
-            </strong>
+            <strong>{collectedJigsawPieces}/81</strong>
+          </div>
+          <div className="flex items-center justify-between text-slate-200">
+            <span className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-violet-300" />
+              Puzzles restored
+            </span>
+            <strong>{completedPuzzles}/{totalPuzzles}</strong>
           </div>
           <div className="flex items-center justify-between text-slate-200">
             <span>Journal pages</span>

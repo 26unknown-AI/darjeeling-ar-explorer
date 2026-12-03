@@ -27,6 +27,7 @@ export type NearbyTarget =
 interface ARViewportProps {
   collectibles: SpawnedCollectible[];
   onCollect: (item: SpawnedCollectible) => void;
+  onDespawn: (id: string) => void;
   onRequestRespawn: (
     playerPos: { x: number; z: number },
     analysis: SceneAnalysis | null,
@@ -42,11 +43,31 @@ interface ARViewportProps {
 interface ProjectedSprite {
   id: string;
   kind: CollectibleKind;
+  columnIndex: 0 | 1 | 2;
   screenX: number;
   screenY: number;
   sizePx: number;
   distanceM: number;
   zone: SceneZone;
+  locked: boolean;
+}
+
+interface ColumnMotion {
+  columnIndex: 0 | 1 | 2;
+  progress: number;
+  speed: number;
+  locked: boolean;
+}
+
+interface TrailPoint {
+  x: number;
+  y: number;
+  at: number;
+}
+
+interface PointerTrail {
+  id: number;
+  points: TrailPoint[];
 }
 
 interface RadialBurst {
@@ -164,6 +185,7 @@ function haversineMeters(
 export const ARViewport: React.FC<ARViewportProps> = ({
   collectibles,
   onCollect,
+  onDespawn,
   onRequestRespawn,
   onOpenScanner,
   onGpsCoordsChange,
@@ -173,14 +195,21 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const worldPosRef = useRef<Map<string, THREE.Vector3>>(new Map());
+  const columnMotionRef = useRef<Map<string, ColumnMotion>>(new Map());
   const claimedIdsRef = useRef<Set<string>>(new Set());
   const failedAssetKindsRef = useRef<Set<CollectibleKind>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
+  const onDespawnRef = useRef(onDespawn);
   const boostActiveRef = useRef(boostActive);
   const soundEffectsEnabledRef = useRef(soundEffectsEnabled);
+  const trailCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const trailStrokesRef = useRef<PointerTrail[]>([]);
+  const activeTrailRef = useRef<{ pointerId: number; trailId: number } | null>(
+    null
+  );
+  const nextTrailIdRef = useRef(0);
   const keysRef = useRef<Set<string>>(new Set());
   const motionRef = useRef<MotionController>(new MotionController());
   const analyzerRef = useRef<SceneAnalyzer>(new SceneAnalyzer());
@@ -215,22 +244,61 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     worldPosRef.current.forEach((_, id) => {
       if (!activeIds.has(id)) {
         worldPosRef.current.delete(id);
+        columnMotionRef.current.delete(id);
         claimedIdsRef.current.delete(id);
       }
     });
+    const columnCounts = [0, 0, 0];
     collectibles.forEach((item) => {
-      if (!item.collected && !worldPosRef.current.has(item.id)) {
+      if (item.collected) return;
+      if (!worldPosRef.current.has(item.id)) {
         worldPosRef.current.set(
           item.id,
           new THREE.Vector3(item.position.x, item.position.y, item.position.z)
         );
       }
+
+      const currentMotion = columnMotionRef.current.get(item.id);
+      if (currentMotion) {
+        if (columnCounts[currentMotion.columnIndex] >= 2) {
+          currentMotion.columnIndex = columnCounts.indexOf(
+            Math.min(...columnCounts)
+          ) as 0 | 1 | 2;
+        }
+        columnCounts[currentMotion.columnIndex]++;
+        return;
+      }
+
+      let columnIndex =
+        item.columnIndex ??
+        (columnCounts.indexOf(Math.min(...columnCounts)) as 0 | 1 | 2);
+      if (columnCounts[columnIndex] >= 2) {
+        columnIndex = columnCounts.indexOf(Math.min(...columnCounts)) as
+          | 0
+          | 1
+          | 2;
+      }
+      const sameColumnCount = columnCounts[columnIndex]++;
+      const seed = Array.from(item.id).reduce(
+        (total, character) => total + character.charCodeAt(0),
+        0
+      );
+      columnMotionRef.current.set(item.id, {
+        columnIndex,
+        progress: (sameColumnCount === 0 ? 0.08 : 0.48) + (seed % 9) / 100,
+        speed: 0.17 + (seed % 5) * 0.02,
+        locked: false,
+      });
     });
   }, [collectibles]);
 
   useEffect(() => {
     onCollectRef.current = onCollect;
   }, [onCollect]);
+
+  useEffect(() => {
+    onDespawnRef.current = onDespawn;
+  }, [onDespawn]);
 
   // Keyboard WASD / Arrow movement
   useEffect(() => {
@@ -266,8 +334,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: 720 },
+            height: { ideal: 1280 },
           },
           audio: false,
         });
@@ -333,23 +401,16 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
     claimedIdsRef.current.add(id);
     worldPosRef.current.delete(id);
+    columnMotionRef.current.delete(id);
     if (soundEffectsEnabledRef.current) playCollectChime();
     triggerBurstAt(screenX, screenY, item.kind);
     onCollectRef.current(item);
   };
 
-  // Projection + Proximity Loop
+  // Column animation, player proximity lock, and path-intersection checks.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
-    const camera = new THREE.PerspectiveCamera(
-      65,
-      container.clientWidth / Math.max(1, container.clientHeight),
-      0.1,
-      100
-    );
-    cameraRef.current = camera;
 
     motionRef.current.start((st) => {
       setGpsCoords((prev) =>
@@ -361,13 +422,14 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
     let animId = 0;
     let lastTime = performance.now();
-    const projVec = new THREE.Vector3();
+    const initialMotion = motionRef.current.getState();
+    let previousX = initialMotion.posX;
+    let previousZ = initialMotion.posZ;
 
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
-      const t = now / 1000;
 
       // Desktop WASD / Arrow movement
       const keys = keysRef.current;
@@ -385,17 +447,18 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         );
       }
 
-      const previousPlayerPosition = camera.position.clone();
       const motion = motionRef.current.getState();
-      camera.position.set(motion.posX, 0, motion.posZ);
-      camera.rotation.order = 'YXZ';
-      camera.rotation.y = motion.yaw;
-      camera.rotation.x = motion.pitch;
-      camera.updateMatrixWorld();
-
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+      const currentX = motion.posX;
+      const currentZ = motion.posZ;
+      const movementX = currentX - previousX;
+      const movementZ = currentZ - previousZ;
+      const movementLengthSq = movementX * movementX + movementZ * movementZ;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      const sizePx = Math.max(54, Math.min(96, Math.round(w / 4.2)));
+      const topPadding = Math.min(120, h * 0.12);
       const nextSprites: ProjectedSprite[] = [];
+      const despawnedIds: string[] = [];
 
       worldPosRef.current.forEach((pos, id) => {
         if (claimedIdsRef.current.has(id)) return;
@@ -403,74 +466,62 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           (c) => c.id === id && !c.collected
         );
         if (!item) return;
+        const lane = columnMotionRef.current.get(id);
+        if (!lane) return;
 
-        const d = camera.position.distanceTo(pos);
+        const offsetX = pos.x - previousX;
+        const offsetZ = pos.z - previousZ;
+        const pathProgress =
+          movementLengthSq > 0
+            ? THREE.MathUtils.clamp(
+                (offsetX * movementX + offsetZ * movementZ) /
+                  movementLengthSq,
+                0,
+                1
+              )
+            : 1;
+        const nearestX = previousX + movementX * pathProgress;
+        const nearestZ = previousZ + movementZ * pathProgress;
+        const pathDistance = Math.hypot(pos.x - nearestX, pos.z - nearestZ);
+        const distanceM = Math.hypot(pos.x - currentX, pos.z - currentZ);
 
-        // Project 3D world coordinate to screen space
-        projVec.copy(pos);
-        projVec.y += Math.sin(t * 2.4 + id.length) * 0.08; // floating bob
-        projVec.project(camera);
-
-        const rawX = (projVec.x * 0.5 + 0.5) * w;
-        const rawY = (-projVec.y * 0.5 + 0.5) * h;
-        // Safe HUD clearance margins (avoid top bar & bottom dock)
-        const clampedY = Math.max(92, Math.min(h - 130, rawY));
-
-        const movement = camera.position.clone().sub(previousPlayerPosition);
-        const movementLengthSq = movement.lengthSq();
-        const closestPoint =
-          movementLengthSq > 0 && movementLengthSq <= 9
-            ? previousPlayerPosition
-                .clone()
-                .addScaledVector(
-                  movement,
-                  THREE.MathUtils.clamp(
-                    pos.clone().sub(previousPlayerPosition).dot(movement) /
-                      movementLengthSq,
-                    0,
-                    1
-                  )
-                )
-            : camera.position;
-        if (closestPoint.distanceTo(pos) <= PICKUP_RADIUS_METERS) {
-          redeemItem(id, Math.max(48, Math.min(w - 48, rawX)), clampedY);
-          return;
+        if (!lane.locked && pathDistance <= PICKUP_RADIUS_METERS) {
+          lane.locked = true;
+        }
+        if (!lane.locked) {
+          lane.progress += dt * lane.speed;
+          if (lane.progress > 1.08) {
+            worldPosRef.current.delete(id);
+            columnMotionRef.current.delete(id);
+            despawnedIds.push(id);
+            return;
+          }
         }
 
-        // Only render if in front of camera (z < 1)
-        if (projVec.z < 1 && rawX >= -60 && rawX <= w + 60) {
-          const sizePx = Math.max(
-            112,
-            Math.min(176, Math.round(440 / Math.max(2.2, d)))
-          );
-          nextSprites.push({
-            id,
-            kind: item.kind,
-            screenX: rawX,
-            screenY: clampedY,
-            sizePx,
-            distanceM: d,
-            zone: item.zone,
-          });
-        }
+        nextSprites.push({
+          id,
+          kind: item.kind,
+          columnIndex: lane.columnIndex,
+          screenX: ((lane.columnIndex + 0.5) * w) / 3,
+          screenY:
+            topPadding + lane.progress * (h - topPadding + sizePx),
+          sizePx,
+          distanceM,
+          zone: item.zone,
+          locked: lane.locked,
+        });
       });
 
+      previousX = currentX;
+      previousZ = currentZ;
+      despawnedIds.forEach((id) => onDespawnRef.current(id));
       setSprites(nextSprites);
     };
 
     animId = requestAnimationFrame(animate);
 
-    const handleResize = () => {
-      if (!container) return;
-      camera.aspect =
-        container.clientWidth / Math.max(1, container.clientHeight);
-      camera.updateProjectionMatrix();
-    };
-    window.addEventListener('resize', handleResize);
-
     return () => {
       cancelAnimationFrame(animId);
-      window.removeEventListener('resize', handleResize);
       motionRef.current.stop();
     };
   }, []);
@@ -506,6 +557,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   }, [gpsCoords.lat, gpsCoords.lng]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, [data-collectible]')) return;
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   };
 
@@ -528,6 +581,141 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     console.warn(`Failed to load collectible artwork: ${RAW_ASSET_PATHS[kind]}`);
     setFailedAssetKinds((current) => ({ ...current, [kind]: true }));
   };
+
+  useEffect(() => {
+    const canvas = trailCanvasRef.current;
+    if (!canvas) return;
+
+    const context = canvas.getContext('2d');
+    if (!context) return;
+
+    const resizeCanvas = () => {
+      const bounds = canvas.getBoundingClientRect();
+      const pixelRatio = window.devicePixelRatio || 1;
+      canvas.width = Math.round(bounds.width * pixelRatio);
+      canvas.height = Math.round(bounds.height * pixelRatio);
+      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    };
+
+    const addPointerDown = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      if (
+        event.clientX < bounds.left ||
+        event.clientX > bounds.right ||
+        event.clientY < bounds.top ||
+        event.clientY > bounds.bottom
+      ) {
+        return;
+      }
+
+      const trailId = nextTrailIdRef.current++;
+      trailStrokesRef.current.push({
+        id: trailId,
+        points: [
+          {
+            x: event.clientX - bounds.left,
+            y: event.clientY - bounds.top,
+            at: performance.now(),
+          },
+        ],
+      });
+      activeTrailRef.current = { pointerId: event.pointerId, trailId };
+    };
+
+    const addPointerMove = (event: PointerEvent) => {
+      const activeTrail = activeTrailRef.current;
+      if (!activeTrail || activeTrail.pointerId !== event.pointerId) return;
+      const bounds = canvas.getBoundingClientRect();
+      const stroke = trailStrokesRef.current.find(
+        (candidate) => candidate.id === activeTrail.trailId
+      );
+      if (!stroke) return;
+
+      const point = {
+        x: event.clientX - bounds.left,
+        y: event.clientY - bounds.top,
+        at: performance.now(),
+      };
+      const previous = stroke.points[stroke.points.length - 1];
+      if (Math.hypot(point.x - previous.x, point.y - previous.y) >= 2) {
+        stroke.points.push(point);
+        if (stroke.points.length > 180) stroke.points.shift();
+      }
+    };
+
+    const endPointerTrail = (event: PointerEvent) => {
+      if (activeTrailRef.current?.pointerId === event.pointerId) {
+        activeTrailRef.current = null;
+      }
+    };
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('pointerdown', addPointerDown, true);
+    window.addEventListener('pointermove', addPointerMove, true);
+    window.addEventListener('pointerup', endPointerTrail, true);
+    window.addEventListener('pointercancel', endPointerTrail, true);
+
+    let animationFrame = 0;
+    const drawTrail = (now: number) => {
+      const bounds = canvas.getBoundingClientRect();
+      const pixelRatio = window.devicePixelRatio || 1;
+      if (
+        canvas.width !== Math.round(bounds.width * pixelRatio) ||
+        canvas.height !== Math.round(bounds.height * pixelRatio)
+      ) {
+        resizeCanvas();
+      }
+      context.clearRect(0, 0, bounds.width, bounds.height);
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      context.shadowColor = 'rgba(103, 232, 249, 0.8)';
+      context.shadowBlur = 10;
+
+      trailStrokesRef.current = trailStrokesRef.current
+        .map((stroke) => ({
+          ...stroke,
+          points: stroke.points.filter((point) => now - point.at < 850),
+        }))
+        .filter((stroke) => stroke.points.length > 0);
+
+      trailStrokesRef.current.forEach((stroke) => {
+        if (stroke.points.length === 1) {
+          const point = stroke.points[0];
+          const opacity = Math.max(0, 1 - (now - point.at) / 850);
+          context.beginPath();
+          context.arc(point.x, point.y, 3 + opacity * 4, 0, Math.PI * 2);
+          context.fillStyle = `rgba(165, 243, 252, ${opacity})`;
+          context.fill();
+          return;
+        }
+
+        for (let index = 1; index < stroke.points.length; index++) {
+          const previous = stroke.points[index - 1];
+          const point = stroke.points[index];
+          const opacity = Math.max(0, 1 - (now - point.at) / 850);
+          context.beginPath();
+          context.moveTo(previous.x, previous.y);
+          context.lineTo(point.x, point.y);
+          context.strokeStyle = `rgba(103, 232, 249, ${opacity})`;
+          context.lineWidth = 2 + opacity * 2;
+          context.stroke();
+        }
+      });
+      context.shadowBlur = 0;
+      animationFrame = window.requestAnimationFrame(drawTrail);
+    };
+    animationFrame = window.requestAnimationFrame(drawTrail);
+
+    return () => {
+      window.cancelAnimationFrame(animationFrame);
+      window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('pointerdown', addPointerDown, true);
+      window.removeEventListener('pointermove', addPointerMove, true);
+      window.removeEventListener('pointerup', endPointerTrail, true);
+      window.removeEventListener('pointercancel', endPointerTrail, true);
+    };
+  }, []);
 
   const activeCount = collectibles.filter((c) => !c.collected).length;
 
@@ -581,14 +769,41 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing"
+        onPointerLeave={handlePointerUp}
+        className="absolute inset-0 h-full w-full touch-none cursor-grab active:cursor-grabbing"
       >
-        {/* Crisp, Larger 2D Collectible Sprites */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[1] grid grid-cols-3"
+        >
+          {[0, 1, 2].map((columnIndex) => (
+            <div
+              key={columnIndex}
+              className={`relative border-white/10 ${
+                columnIndex < 2 ? 'border-r' : ''
+              }`}
+            >
+              <span className="absolute left-1/2 top-24 -translate-x-1/2 rounded-full border border-white/10 bg-slate-950/25 px-2 py-1 text-[9px] font-semibold tracking-widest text-white/45">
+                COLUMN {columnIndex}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Passing collectibles lock in place when the player gets close. */}
         {sprites.map((sp) => {
           const style = KIND_STYLES[sp.kind];
           return (
-            <div
+            <button
+              type="button"
               key={sp.id}
+              data-collectible
+              disabled={!sp.locked}
+              aria-label={`${style.label} in column ${sp.columnIndex}${sp.locked ? ', tap to claim' : ', get closer to lock'}`}
+              title={sp.locked ? 'Tap to claim' : 'Move closer to lock'}
+              onClick={() => {
+                if (sp.locked) redeemItem(sp.id, sp.screenX, sp.screenY);
+              }}
               style={{
                 left: sp.screenX,
                 top: sp.screenY,
@@ -596,10 +811,14 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 height: sp.sizePx,
                 transform: 'translate(-50%, -50%)',
               }}
-              className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/45 p-2 shadow-xl ring-1 ring-white/10 backdrop-blur-md ${style.glow}`}
+              className={`absolute z-10 flex flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/55 p-2 text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md transition ${
+                sp.locked
+                  ? `cursor-pointer scale-105 ring-2 ${style.glow}`
+                  : 'cursor-default opacity-90'
+              } ${style.ring}`}
             >
               {failedAssetKinds[sp.kind] ? (
-                <span className="px-1 text-center text-xs font-bold text-white">
+                <span className="pointer-events-none px-1 text-center text-xs font-bold text-white">
                   {style.label}
                 </span>
               ) : (
@@ -613,15 +832,15 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 />
               )}
               <span
-                className={`absolute -bottom-3 rounded-full border border-white/15 bg-slate-950/85 px-2 py-0.5 text-[10px] font-bold text-white shadow-md whitespace-nowrap`}
+                className="pointer-events-none absolute -bottom-4 rounded-full border border-white/15 bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-md whitespace-nowrap"
               >
-                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.distanceM.toFixed(1)}m
+                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.locked ? 'TAP' : `${sp.distanceM.toFixed(1)}m`}
               </span>
-            </div>
+            </button>
           );
         })}
 
-        {/* Reward burst when the player reaches a collectible */}
+        {/* Reward burst after a locked collectible is tapped. */}
         {bursts.map((b) => (
           <div
             key={b.id}
@@ -662,7 +881,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       )}
 
       {/* Bottom-Left: GPS-Gated Landmark / Station Scanner */}
-      <div className="absolute bottom-5 left-1/2 z-40 max-w-[calc(100vw-2rem)] -translate-x-1/2">
+      <div className="absolute bottom-5 left-2 right-2 z-40 flex justify-center">
         {nearbyTarget ? (
           <button
             type="button"
@@ -709,6 +928,12 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           Spawn Nearby Collectibles
         </button>
       )}
+
+      <canvas
+        ref={trailCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[80] h-full w-full"
+      />
     </div>
   );
 };

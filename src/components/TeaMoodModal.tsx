@@ -24,9 +24,9 @@ interface TeaMoodModalProps {
 type TeaId =
   | 'first-flush'
   | 'second-flush'
-  | 'monsoon'
-  | 'autumn'
-  | 'white'
+  | 'monsoon-flush'
+  | 'autumn-flush'
+  | 'white-silver-needle'
   | 'oolong';
 
 interface TeaCardData {
@@ -40,9 +40,38 @@ interface TeaCardData {
 }
 
 const teaImages = import.meta.glob(
-  '../assets/tea/*.{png,jpg,jpeg,webp}',
+  '../assets/tea/*.{png,jpg,jpeg,webp,PNG,JPG,JPEG,WEBP}',
   { eager: true, import: 'default' }
 ) as Record<string, string>;
+
+const normalizeTeaSlug = (value: string) =>
+  value.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const teaImagesBySlug = Object.entries(teaImages).reduce<
+  Record<string, string>
+>((imagesBySlug, [path, imageUrl]) => {
+  const filename = path
+    .slice(path.lastIndexOf('/') + 1)
+    .replace(/\.[^.]+$/, '');
+  const slug = normalizeTeaSlug(filename);
+  if (slug && !imagesBySlug[slug]) imagesBySlug[slug] = imageUrl;
+  return imagesBySlug;
+}, {});
+
+const TEA_IMAGE_ALIASES: Record<TeaId, string[]> = {
+  'first-flush': ['firstflush', 'img1'],
+  'second-flush': ['secondflush', 'img2'],
+  'monsoon-flush': ['monsoonflush', 'img3'],
+  'autumn-flush': ['autumnflush', 'img4'],
+  'white-silver-needle': ['whitesilverneedle', 'silverneedle', 'img1'],
+  oolong: ['oolong', 'img4'],
+};
+
+function getTeaImage(teaId: TeaId): string | undefined {
+  return TEA_IMAGE_ALIASES[teaId]
+    .map((slug) => teaImagesBySlug[normalizeTeaSlug(slug)])
+    .find((imageUrl): imageUrl is string => Boolean(imageUrl));
+}
 
 const TEA_CARDS: TeaCardData[] = [
   {
@@ -66,7 +95,7 @@ const TEA_CARDS: TeaCardData[] = [
     icon: <Sun className="h-8 w-8 text-amber-800" />,
   },
   {
-    id: 'monsoon',
+    id: 'monsoon-flush',
     name: 'Monsoon Flush',
     harvest: 'Monsoon · generally July to September',
     description:
@@ -76,7 +105,7 @@ const TEA_CARDS: TeaCardData[] = [
     icon: <CloudRain className="h-8 w-8 text-sky-800" />,
   },
   {
-    id: 'autumn',
+    id: 'autumn-flush',
     name: 'Autumn Flush',
     harvest: 'Autumn · typically October to November',
     description:
@@ -86,7 +115,7 @@ const TEA_CARDS: TeaCardData[] = [
     icon: <Leaf className="h-8 w-8 text-orange-800" />,
   },
   {
-    id: 'white',
+    id: 'white-silver-needle',
     name: 'White / Silver Needle',
     harvest: 'Early spring · tender buds, picked in small lots',
     description:
@@ -124,7 +153,7 @@ const MOOD_DETAILS: Record<
   rainy: {
     label: 'Rainy / Chilly',
     summary: 'Rain, drizzle, or a cold spell',
-    teaId: 'monsoon',
+    teaId: 'monsoon-flush',
   },
   warm: {
     label: 'Warm Afternoon',
@@ -217,13 +246,7 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
       : mood === 'rainy'
       ? CloudRain
       : Thermometer;
-  const recommendedTeaImage = Object.entries(teaImages).find(([path]) => {
-    const fileName = path
-      .slice(path.lastIndexOf('/') + 1)
-      .replace(/\.[^.]+$/, '')
-      .toLowerCase();
-    return fileName === recommendedTea.id;
-  })?.[1];
+  const recommendedTeaImage = getTeaImage(recommendedTea.id);
 
   const revealRecommendation = () => {
     const teaId = recommendedTea.id;
@@ -363,6 +386,7 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
             {TEA_CARDS.map((tea) => {
               const isSelected = selectedTeaId === tea.id;
               const isRecommended = revealed && recommendedTea.id === tea.id;
+              const teaImage = getTeaImage(tea.id);
               return (
                 <article
                   key={tea.id}
@@ -387,12 +411,24 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
                     <div
                       className={`relative flex h-24 items-center justify-between overflow-hidden bg-gradient-to-br px-5 ${tea.thumbnail}`}
                     >
+                      {teaImage && (
+                        <>
+                          <img
+                            src={teaImage}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-slate-950/10" />
+                        </>
+                      )}
                       <div className="absolute -right-4 -top-8 h-28 w-28 rounded-full border border-white/80" />
                       <div className="absolute -right-1 -top-2 h-20 w-20 rounded-full border border-white/70" />
-                      <div className="relative rounded-2xl border border-white/70 bg-white/70 p-3 shadow-sm">
-                        {tea.icon}
-                      </div>
-                      <span className="relative rounded-full border border-white/80 bg-white/80 px-2.5 py-1 text-[10px] font-bold text-slate-700">
+                      {!teaImage && (
+                        <div className="relative rounded-2xl border border-white/70 bg-white/70 p-3 shadow-sm">
+                          {tea.icon}
+                        </div>
+                      )}
+                      <span className="relative rounded-full border border-white/80 bg-white/85 px-2.5 py-1 text-[10px] font-bold text-slate-700">
                         {isRecommended ? 'Today’s match' : 'Darjeeling tea'}
                       </span>
                     </div>

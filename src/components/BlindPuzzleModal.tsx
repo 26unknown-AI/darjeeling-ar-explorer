@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -24,6 +24,110 @@ interface BlindPuzzleModalProps {
   onClose: () => void;
 }
 
+function getPuzzlePieceStyle(
+  imageUrl: string,
+  pieceIndex: number
+): React.CSSProperties {
+  const positions = ['0%', '50%', '100%'] as const;
+  const column = pieceIndex % 3;
+  const row = Math.floor(pieceIndex / 3);
+  return {
+    backgroundImage: `url("${imageUrl}")`,
+    backgroundSize: '300% 300%',
+    backgroundPosition: `${positions[column]} ${positions[row]}`,
+    backgroundRepeat: 'no-repeat',
+  };
+}
+
+function useNormalizedPuzzleImage(imageUrl: string): string {
+  const [normalizedImage, setNormalizedImage] = useState<{
+    source: string;
+    url: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    const image = new Image();
+    image.onload = () => {
+      if (disposed) return;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1200;
+      canvas.height = 900;
+      const context = canvas.getContext('2d');
+      if (!context || image.naturalWidth === 0 || image.naturalHeight === 0) {
+        console.warn('Could not normalize puzzle artwork.', imageUrl);
+        setNormalizedImage({ source: imageUrl, url: imageUrl });
+        return;
+      }
+
+      const scale = Math.max(
+        canvas.width / image.naturalWidth,
+        canvas.height / image.naturalHeight
+      );
+      const cropWidth = canvas.width / scale;
+      const cropHeight = canvas.height / scale;
+      const cropX = (image.naturalWidth - cropWidth) / 2;
+      const cropY = (image.naturalHeight - cropHeight) / 2;
+
+      try {
+        context.drawImage(
+          image,
+          cropX,
+          cropY,
+          cropWidth,
+          cropHeight,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+        setNormalizedImage({
+          source: imageUrl,
+          url: canvas.toDataURL('image/png'),
+        });
+      } catch (error) {
+        console.warn('Could not normalize puzzle artwork.', error);
+        setNormalizedImage({ source: imageUrl, url: imageUrl });
+      }
+    };
+    image.onerror = () => {
+      if (!disposed) {
+        console.warn('Could not load puzzle artwork for normalization.', imageUrl);
+        setNormalizedImage({ source: imageUrl, url: imageUrl });
+      }
+    };
+    image.src = imageUrl;
+
+    return () => {
+      disposed = true;
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [imageUrl]);
+
+  return normalizedImage?.source === imageUrl ? normalizedImage.url : imageUrl;
+}
+
+type PuzzleDragSource =
+  | { type: 'tray'; pieceIndex: number }
+  | { type: 'slot'; slotIndex: number; pieceIndex: number };
+
+interface ActivePuzzleDrag {
+  pointerId: number;
+  source: PuzzleDragSource;
+  startX: number;
+  startY: number;
+  moved: boolean;
+}
+
+interface PuzzleDragPreview {
+  pieceIndex: number;
+  x: number;
+  y: number;
+  moved: boolean;
+}
+
 export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   puzzles,
   activePuzzleId,
@@ -39,10 +143,16 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   );
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [dragPreview, setDragPreview] = useState<PuzzleDragPreview | null>(
+    null
+  );
+  const dragRef = useRef<ActivePuzzleDrag | null>(null);
+  const suppressClickRef = useRef(false);
 
   const puzzleMeta =
     VINTAGE_PUZZLES.find((vp) => vp.id === activePuzzleId) ??
     VINTAGE_PUZZLES[0];
+  const puzzleImageUrl = useNormalizedPuzzleImage(puzzleMeta.imageUrl);
   const progress: SinglePuzzleProgress = puzzles[puzzleMeta.id] ?? {
     collectedPieces: [],
     boardSlots: Array(9).fill(null),
@@ -57,7 +167,104 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   );
   const isSolved = progress.boardSlots.every((val, idx) => val === idx);
 
+  const beginDrag = (
+    event: React.PointerEvent<HTMLButtonElement>,
+    source: PuzzleDragSource
+  ) => {
+    if (isSolved || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      source,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+    setDragPreview({
+      pieceIndex: source.pieceIndex,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+    });
+  };
+
+  const moveDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const moved =
+      drag.moved ||
+      Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 6;
+    dragRef.current = { ...drag, moved };
+    setDragPreview({
+      pieceIndex: drag.source.pieceIndex,
+      x: event.clientX,
+      y: event.clientY,
+      moved,
+    });
+  };
+
+  const endDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    dragRef.current = null;
+    setDragPreview(null);
+    if (!drag.moved) return;
+
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+
+    const slotElement = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>('[data-puzzle-slot]');
+    const targetSlot = slotElement
+      ? Number(slotElement.dataset.puzzleSlot)
+      : Number.NaN;
+
+    if (
+      Number.isInteger(targetSlot) &&
+      targetSlot >= 0 &&
+      targetSlot < 9
+    ) {
+      if (drag.source.type === 'tray') {
+        const displacedPiece = progress.boardSlots[targetSlot];
+        onPlacePiece(puzzleMeta.id, targetSlot, drag.source.pieceIndex);
+        setFeedback(
+          displacedPiece === null
+            ? `Placed Piece #${drag.source.pieceIndex + 1} in Slot ${targetSlot + 1}.`
+            : `Placed Piece #${drag.source.pieceIndex + 1}; the displaced piece returned to the tray.`
+        );
+        setSelectedTrayPiece(null);
+        setSelectedSlot(null);
+      } else if (targetSlot !== drag.source.slotIndex) {
+        onSwapSlots(puzzleMeta.id, drag.source.slotIndex, targetSlot);
+        setFeedback(
+          `Swapped Slot ${drag.source.slotIndex + 1} with Slot ${targetSlot + 1}.`
+        );
+        setSelectedSlot(null);
+      }
+    } else {
+      setFeedback('Drop the piece onto a puzzle slot.');
+    }
+  };
+
+  const cancelDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragPreview(null);
+  };
+
+  const consumeDragClick = () => {
+    if (!suppressClickRef.current) return false;
+    suppressClickRef.current = false;
+    return true;
+  };
+
   const handleSlotClick = (slotIdx: number) => {
+    if (consumeDragClick()) return;
     if (isSolved) return;
 
     // 1. Place from tray
@@ -111,10 +318,10 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
               Missions · Puzzle
             </p>
             <h2 className="text-lg font-bold text-slate-800">
-              Vintage Darjeeling Blind Puzzles
+              Vintage Darjeeling 3×3 Jigsaw Puzzles
             </h2>
             <p className="text-xs text-slate-500">
-              9 archival plates • Blind 3×3 grid with Place &amp; Swap controls
+              Drag a piece to its slot, or tap a piece and then a slot.
             </p>
           </div>
           <button
@@ -168,9 +375,9 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         {isSolved ? (
           <div className="mb-3 overflow-hidden rounded-2xl border border-emerald-300 bg-white">
             <img
-              src={puzzleMeta.imageUrl}
+              src={puzzleImageUrl}
               alt={puzzleMeta.title}
-              className="w-full h-48 object-cover"
+              className="aspect-[4/3] w-full object-cover"
             />
             <div className="p-3.5 space-y-1.5">
               <div className="flex items-center gap-1.5 text-sm font-bold text-emerald-800">
@@ -183,7 +390,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
             </div>
           </div>
         ) : (
-          <div className="mb-3 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-white p-3">
+          <div className="mb-3 grid aspect-[4/3] grid-cols-3 grid-rows-3 overflow-hidden rounded-2xl bg-slate-900 ring-1 ring-stone-300">
             {progress.boardSlots.map((pieceIdx, slotIdx) => {
               const isCorrect = pieceIdx === slotIdx;
               const isSlotSelected = selectedSlot === slotIdx;
@@ -191,25 +398,59 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
                 <button
                   key={slotIdx}
                   type="button"
+                  data-puzzle-slot={slotIdx}
+                  aria-label={
+                    pieceIdx === null
+                      ? `Empty puzzle slot ${slotIdx + 1}`
+                      : `Puzzle slot ${slotIdx + 1}, piece ${pieceIdx + 1}: ${puzzleMeta.pieceLabels[pieceIdx]}`
+                  }
                   onClick={() => handleSlotClick(slotIdx)}
-                  className={`aspect-square rounded-xl border-2 flex flex-col items-center justify-center p-1 text-center transition ${
+                  onPointerDown={
+                    pieceIdx === null
+                      ? undefined
+                      : (event) =>
+                          beginDrag(event, {
+                            type: 'slot',
+                            slotIndex: slotIdx,
+                            pieceIndex: pieceIdx,
+                          })
+                  }
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={cancelDrag}
+                  className={`relative flex min-h-0 flex-col items-center justify-center overflow-hidden p-1 text-center transition ${
+                    pieceIdx === null
+                      ? 'bg-stone-50'
+                      : 'touch-none select-none cursor-grab active:cursor-grabbing'
+                  } ${
                     isSlotSelected
-                      ? 'border-cyan-500 bg-cyan-50 ring-2 ring-cyan-400/50'
+                      ? 'z-10 bg-cyan-50 ring-2 ring-inset ring-cyan-400'
                       : pieceIdx === null
-                      ? 'border-dashed border-stone-300 bg-stone-50 hover:border-violet-400'
+                      ? ''
                       : isCorrect
-                      ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
-                      : 'border-amber-400 bg-amber-50 text-amber-900'
+                      ? 'text-emerald-900 ring-2 ring-inset ring-emerald-400'
+                      : 'text-amber-900 ring-2 ring-inset ring-amber-400'
                   }`}
                 >
                   {pieceIdx === null ? (
-                    <span className="text-xs font-mono text-slate-400">
-                      Slot {slotIdx + 1}
-                    </span>
+                    <>
+                      <span className="pointer-events-none absolute inset-1 border border-dashed border-stone-300" />
+                      <span className="pointer-events-none relative text-xs font-mono text-slate-400">
+                        Slot {slotIdx + 1}
+                      </span>
+                    </>
                   ) : (
                     <>
-                      <span className="text-sm font-bold">#{pieceIdx + 1}</span>
-                      <span className="text-[10px] leading-tight mt-0.5">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0"
+                        style={getPuzzlePieceStyle(puzzleImageUrl, pieceIdx)}
+                      />
+                      <span className="pointer-events-none absolute inset-0 z-[5] shadow-[inset_0_1px_3px_rgba(255,255,255,0.5),inset_0_-2px_4px_rgba(15,23,42,0.45)]" />
+                      <span className="pointer-events-none relative z-10 rounded bg-slate-950/60 px-1 text-[9px] font-bold text-white">
+                        #{pieceIdx + 1}
+                      </span>
+                      <span className="pointer-events-none relative z-10 mt-0.5 rounded bg-slate-950/60 px-1 text-[9px] leading-tight text-white">
                         {puzzleMeta.pieceLabels[pieceIdx]}
                       </span>
                     </>
@@ -251,7 +492,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
         {/* Collected Tray */}
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-slate-700">
-            Tray ({unplacedPieces.length} unplaced)
+            Unplaced Pieces ({unplacedPieces.length})
           </span>
           {!isSolved && (
             <button
@@ -281,24 +522,51 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
               <button
                 key={pieceIdx}
                 type="button"
+                onPointerDown={(event) =>
+                  beginDrag(event, { type: 'tray', pieceIndex: pieceIdx })
+                }
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={cancelDrag}
                 onClick={() => {
+                  if (consumeDragClick()) return;
                   setSelectedTrayPiece(
                     selectedTrayPiece === pieceIdx ? null : pieceIdx
                   );
                   setSelectedSlot(null);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                className={`touch-none select-none px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-grab active:cursor-grabbing ${
                   selectedTrayPiece === pieceIdx
                     ? 'bg-violet-700 text-white border-violet-500 ring-2 ring-violet-300/60'
                     : 'bg-white text-slate-700 border-stone-300 hover:border-violet-400'
-                }`}
+                } flex items-center gap-2`}
               >
-                #{pieceIdx + 1} {puzzleMeta.pieceLabels[pieceIdx]}
+                <span
+                  aria-hidden="true"
+                  className="aspect-[4/3] h-8 shrink-0 rounded border border-stone-300 bg-cover shadow-sm"
+                  style={getPuzzlePieceStyle(puzzleImageUrl, pieceIdx)}
+                />
+                <span>
+                  #{pieceIdx + 1} {puzzleMeta.pieceLabels[pieceIdx]}
+                </span>
               </button>
             ))}
           </div>
         )}
       </div>
+      {dragPreview?.moved && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[60] h-[4.5rem] w-24 overflow-hidden rounded-lg border-2 border-violet-400 bg-white shadow-2xl"
+          style={{
+            left: dragPreview.x - 48,
+            top: dragPreview.y - 36,
+            ...getPuzzlePieceStyle(puzzleImageUrl, dragPreview.pieceIndex),
+          }}
+        >
+          <span className="absolute inset-0 shadow-[inset_0_1px_3px_rgba(255,255,255,0.6),inset_0_-2px_4px_rgba(15,23,42,0.5)]" />
+        </div>
+      )}
     </div>
   );
 };

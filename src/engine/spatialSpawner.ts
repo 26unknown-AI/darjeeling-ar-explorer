@@ -13,6 +13,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const TEN_MIN_MS = 10 * 60 * 1000;
 const MAX_SPAWNS_PER_10_MIN = 28;
 const MIN_POISSON_DIST = 1.45;
+const MAX_ACTIVE_COLLECTIBLES = 4;
 
 export class SpatialSpawner {
   private spawnTimestamps: number[] = [];
@@ -42,14 +43,26 @@ export class SpatialSpawner {
 
     const active = existing.filter((c) => !c.collected);
     const created: SpawnedCollectible[] = [];
+    const columnCounts = [0, 0, 0];
+    active.forEach((item, index) => {
+      const columnIndex =
+        item.columnIndex ?? ((index % 3) as 0 | 1 | 2);
+      columnCounts[columnIndex]++;
+    });
+    const spawnCount = Math.min(
+      count,
+      Math.max(0, MAX_ACTIVE_COLLECTIBLES - active.length)
+    );
 
     let stairStepsPlaced = 0;
     let doorwayPlaced = false;
 
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < spawnCount; i++) {
       if (this.spawnTimestamps.length >= MAX_SPAWNS_PER_10_MIN) break;
 
       const kind = this.pickKind(collectedPuzzlePieces, boostActive);
+      const columnIndex = this.pickBalancedColumn(columnCounts);
+      columnCounts[columnIndex]++;
       let zone: SceneZone = sceneAnalysis?.placementZone ?? 'road';
 
       let pos: { x: number; y: number; z: number } | null = null;
@@ -101,6 +114,7 @@ export class SpatialSpawner {
         kind,
         zone,
         position: pos,
+        columnIndex,
         siteId: kind === 'scroll' || kind === 'cube' ? site.id : undefined,
         payloadIndex:
           kind === 'puzzle'
@@ -116,6 +130,21 @@ export class SpatialSpawner {
     }
 
     return created;
+  }
+
+  private pickBalancedColumn(counts: number[]): 0 | 1 | 2 {
+    const availableColumns = counts
+      .map((count, index) => ({ count, index }))
+      .filter(({ count }) => count < 2);
+    const minimumCount = Math.min(
+      ...availableColumns.map(({ count }) => count)
+    );
+    const leastPopulated = availableColumns.filter(
+      ({ count }) => count === minimumCount
+    );
+    const selected =
+      leastPopulated[Math.floor(Math.random() * leastPopulated.length)];
+    return selected.index as 0 | 1 | 2;
   }
 
   private pickKind(

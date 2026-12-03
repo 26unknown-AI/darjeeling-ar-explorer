@@ -84,6 +84,7 @@ export interface SpawnedCollectible {
   kind: CollectibleKind;
   zone: SceneZone;
   position: { x: number; y: number; z: number };
+  columnIndex?: 0 | 1 | 2;
   payloadIndex?: number;
   siteId?: string;
   createdAt: number;

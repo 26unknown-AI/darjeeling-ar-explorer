@@ -7,15 +7,16 @@ exploration game. Where older notes or implementation details conflict with
 this document, the requirements here take precedence. These are target product
 requirements, not a claim that every current component already conforms.
 
-The experience is a landscape-first WebAR game set around Darjeeling, West
+The experience is a portrait-only WebAR game set around Darjeeling, West
 Bengal. Players create or log into an explorer account, enter a scenic hub,
 then explore local surroundings to collect items, discover landmarks, solve
 riddles, restore archival puzzles, and unlock journal pages.
 
 ### Decisions that supersede older specifications
 
-- Gameplay and the hub are designed for landscape orientation. Portrait phone
-  screens show a rotate prompt rather than compressing the landscape HUD.
+- Gameplay and the hub use a portrait stage on phones and desktops. Wide
+  viewports retain a centered portrait frame and show a Switch to Portrait
+  prompt rather than stretching or reflowing the gameplay.
 - Authentication is the first step for users without an active session. The
   translucent tap-to-start title screen follows authentication and precedes
   the hub.
@@ -34,7 +35,7 @@ riddles, restore archival puzzles, and unlock journal pages.
    creation is the default choice, with login available on the same screen.
 2. After successful authentication, show a full-screen translucent title card
    reading **“Ghoom & beyond: Darjeeling AR”**. Tapping anywhere on it smoothly
-   transitions into the landscape hub.
+   transitions into the portrait hub.
 3. A returning player with a valid saved session may skip the account form but
    still sees the title card before entering the hub.
 4. Start new progress at **0 Coins and 0 EXP**, with no scans, unlocked pages,
@@ -46,11 +47,11 @@ riddles, restore archival puzzles, and unlock journal pages.
 6. Account controls provide profile management, logout, and a confirmed
    Delete Account action that clears the account and its saved game data.
 
-## 3. Landscape hub, HUD, and panels
+## 3. Portrait hub, HUD, and panels
 
 ### Visual direction
 
-- Use an immersive Darjeeling mountain/hub scene as the landscape backdrop.
+- Use an immersive Darjeeling mountain/hub scene as the portrait backdrop.
   The AR view may use the live rear-camera feed; when the camera is unavailable,
   provide a scenic Darjeeling fallback rather than a blank or broken view.
 - Main HUD elements are dark, translucent glass pills and cards with readable
@@ -86,23 +87,31 @@ riddles, restore archival puzzles, and unlock journal pages.
   preferences such as camera-feed visibility.
 - Include a confirmed **Delete Account** action in Settings; account
   management may also be available from Account.
-- Keep settings usable in portrait mode through the rotate overlay's quick
+- Keep settings usable through the wide-viewport overlay's quick
   Account and Settings access.
 
-### Portrait handling
+### Portrait-only layout
 
-- On a phone in portrait orientation, cover the landscape HUD with a clean
-  **Rotate to Landscape** screen. Do not render a squashed version of the
-  landscape gameplay controls.
-- Keep Account and Settings shortcuts available on that screen.
-- Return to the hub when the device is rotated to landscape.
+- Keep the AR stage portrait-shaped at every viewport size. On a wide or
+  landscape viewport, center the portrait stage and show a clean
+  **Switch to Portrait** prompt with Account and Settings shortcuts.
+- Never stretch or rearrange the stage into landscape. Resume unobstructed
+  gameplay when the viewport returns to portrait.
 
 ## 4. AR movement, placement, and claiming
 
-- The AR view combines the live camera feed, a perspective-projected collectible
-  overlay, and location/movement controls. Support device orientation and GPS
+- The AR view combines the live camera feed, a three-column collectible
+  playfield, and location/movement controls. Support device orientation and GPS
   where available, plus desktop keyboard, drag-look, and simulated-location
   controls for development and fallback use.
+- Divide the portrait playfield into **Column 0**, **Column 1**, and
+  **Column 2**. Keep at most four active collectibles on screen, balanced
+  across the columns with no more than two in any one column.
+- Unlocked collectibles move down their assigned column like passing traffic.
+  Missed items exit the bottom and despawn; entering pickup proximity locks an
+  item in place. A tap on a locked item claims it and triggers its reward burst.
+- Draw a short, fading pointer/touch trail while the player taps or drags across
+  the stage.
 - Analyze camera frames using lightweight scene heuristics, with graceful
   fallback when camera or optional analysis support is unavailable.
 - Every collectible receives one placement zone:
@@ -117,11 +126,11 @@ riddles, restore archival puzzles, and unlock journal pages.
   camera only; they must never translate collectibles or make them drift away.
 - Re-centering or changing coordinate origins must preserve the collectible's
   world anchor and its correct relationship to the player.
-- Claim items reliably when the player's path enters pickup range. Account for
+- Lock items reliably when the player's path enters pickup range. Account for
   movement between frames so a two-meter step cannot skip an item between
-  proximity checks. Claim each item at most once.
+  proximity checks. Claim each locked item at most once, on tap.
 - On claim, play the scale/pop burst, show the reward, and update the
-  appropriate Coins and diamond EXP totals.
+  appropriate Coins, diamond EXP, or jigsaw-piece inventory.
 
 ## 5. Collectible artwork and audio assets
 
@@ -159,10 +168,33 @@ materials and a subtle glow or shadow rather than an opaque white tile.
 The Missions section exposes these sub-tabs:
 
 - **Tea:** Weather-aware Darjeeling tea guide and recommendation.
-- **Puzzle:** Blind 3×3 archival puzzle collection, piece collection, placement,
-  swaps, reset, and completion rewards.
+- **Puzzle:** Nine vintage 3×3 archival jigsaws. Claiming a `puzzle.png`
+  collectible grants one still-uncollected piece from an incomplete puzzle.
+  Collected pieces are saved in the player's inventory; Missions → Puzzle
+  provides the 3×3 board and an Unplaced Pieces tray for placement, swaps,
+  returning pieces, reset, and completion rewards. Normalize mixed source
+  image dimensions to a consistent 4:3 board crop before slicing into 3×3
+  tiles. Support pointer drag-and-drop on touch and mouse, with tap-to-select
+  and tap-to-place as a fallback.
 - **Scroll:** Archival site journal with unlockable pages and Coins/EXP unlock
   options.
+
+### Mission image assets
+
+- Puzzle art is discovered from `src/assets/puzzles/` by basename:
+  `vintage-01` through `vintage-09`. Tea and journal art use matching
+  basenames in `src/assets/tea/` and `src/assets/journal/`.
+- All three mission asset loaders accept `.jpeg`, `.jpg`, `.png`, and `.webp`
+  extensions case-insensitively and normalize filename slugs without regard
+  to case or separators. The tea filenames are `first-flush`, `second-flush`,
+  `monsoon-flush`, `autumn-flush`, `white-silver-needle`, and `oolong`; the
+  current numbered tea photocards `img1`–`img4` are compatibility aliases.
+  Journal extras use `<site-slug>-extra` and appear in that site's journal.
+- Keep the three asset folders in the repository even before artwork is
+  supplied. Puzzle art retains its built-in archival illustration fallback
+  until a matching image is available.
+- The nine puzzles contain 81 total unique pieces. `Your Progress` reports
+  collected pieces out of 81 and completed puzzles out of 9.
 
 The current site data in `src/data/darjeelingSites.ts` defines ten Darjeeling
 destinations:
@@ -186,12 +218,14 @@ and station coordinates and their individual proximity radii.
 
 - **UI:** React 18, TypeScript, Vite, and Tailwind CSS.
 - **AR and motion:** Rear-camera `getUserMedia`, GPS and device-orientation
-  inputs, keyboard/drag controls, and Three.js camera projection helpers.
+  inputs, keyboard/drag controls, fixed-world proximity checks, and
+  three-column portrait rendering.
 - **Scene analysis:** Canvas-based luminance, obstruction, stair, and doorway
   heuristics. The game must continue if camera analysis is unavailable.
-- **Spatial spawning:** `src/engine/spatialSpawner.ts` places collectibles
-  relative to the player at spawn time; later player movement does not mutate
-  their world positions.
+- **Spatial spawning:** `src/engine/spatialSpawner.ts` caps active collectibles
+  at four and distributes them across three columns. World positions remain
+  available for proximity checks; the portrait renderer animates each item
+  through its assigned column until it locks or despawns.
 - **Player data:** `PlayerState` in `src/types/game.ts`, persisted through the
   v3 account/player keys in `src/services/accountDb.ts`.
 - **Content:** `src/data/darjeelingSites.ts` is the source of truth for site,
@@ -206,17 +240,32 @@ and station coordinates and their individual proximity radii.
 - A new visitor must create an account or log in before entering the hub.
 - The authenticated player sees the exact game name on a translucent,
   tap-to-start title screen before the hub.
-- Portrait phones see the rotate prompt and Account / Settings shortcuts;
-  landscape gameplay remains legible and unsquashed.
-- The landscape hub has a left navigation rail, a draggable/collapsible
+- The portrait stage remains portrait-shaped across mobile and desktop. Wide
+  viewports show a Switch to Portrait prompt and Account / Settings shortcuts.
+- The portrait hub has a left navigation rail, a draggable/collapsible
   `Your Progress` panel on the right, Account top-left, and Coins, diamond EXP,
   and Settings top-right. No bottom button bar is present.
 - Tea, Puzzle, and Scroll are available as sub-tabs under Missions.
+- Each AR puzzle collectible grants a unique missing piece for an incomplete
+  vintage puzzle, and player data persists collected/unplaced pieces.
+- Missions → Puzzle displays image-backed 3×3 boards and an Unplaced Pieces
+  tray. Progress shows unique pieces collected out of 81 and puzzles completed
+  out of 9.
+- Mixed-dimension puzzle art is displayed without distortion or tile seams;
+  pieces support touch/mouse drag placement and board swaps, plus tap fallback.
+- Mission artwork is discovered from the specified folders with `.jpeg`,
+  `.jpg`, `.png`, and `.webp` support; matching tea, journal, and puzzle assets
+  appear in their respective experiences.
 - Settings supports Music On/Off and confirmed account deletion.
 - All six collectible references resolve to the PNG assets listed above, with
   no harsh white image squares.
-- Table, Road, and Stair are the only placement labels. Collectibles remain
-  world-fixed during player movement and are reliably claimed along the
-  player's movement path with a visible pop/reward.
+- The AR playfield shows Columns 0, 1, and 2, with no more than four active
+  collectibles and no more than two in any column.
+- Passing collectibles despawn when missed, lock when the player enters
+  proximity, and claim on tap with a visible burst and reward.
+- Pointer/touch input draws a fading trail across the AR stage.
+- Table, Road, and Stair remain the only placement labels. World positions are
+  used for proximity checks while collectibles pass through the portrait
+  columns.
 - Missing camera, GPS, or optional music assets do not prevent the core game
   from loading and being played.
