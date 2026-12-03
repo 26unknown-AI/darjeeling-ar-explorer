@@ -68,6 +68,7 @@ function createFreshPlayer(name = 'Explorer'): PlayerState {
     puzzles: createInitialPuzzles(),
     activePuzzleId: VINTAGE_PUZZLES[0].id,
     playHistory: [],
+    redeemedCollectibleIds: [],
   };
 }
 
@@ -88,6 +89,11 @@ function loadPlayerState(): PlayerState {
         ? parsed.scannedLocationIds
         : [],
       playHistory: Array.isArray(parsed.playHistory) ? parsed.playHistory : [],
+      redeemedCollectibleIds: Array.isArray(parsed.redeemedCollectibleIds)
+        ? parsed.redeemedCollectibleIds.filter(
+            (id): id is string => typeof id === 'string'
+          )
+        : [],
     };
   } catch {
     return createFreshPlayer();
@@ -99,7 +105,8 @@ function makeSessionRecord(
   itemsClaimed: number,
   expEarned: number,
   coinsEarned: number,
-  summary: string
+  summary: string,
+  collectibleId?: string
 ): PlaySessionRecord {
   return {
     id: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -109,6 +116,7 @@ function makeSessionRecord(
     expEarned,
     coinsEarned,
     summary,
+    ...(collectibleId ? { collectibleId } : {}),
   };
 }
 
@@ -239,7 +247,6 @@ export function App() {
   );
 
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
-  const initialSpawnRequestedRef = useRef(false);
 
   useEffect(() => {
     if (!session) return;
@@ -312,7 +319,6 @@ export function App() {
   const handleDeleteAccount = async () => {
     await deleteAccountAndAllData(session);
     setSession(null);
-    initialSpawnRequestedRef.current = false;
     setPlayer(createFreshPlayer());
     setCollectibles([]);
     setHasStarted(false);
@@ -324,7 +330,8 @@ export function App() {
     (
       playerPos: { x: number; z: number } = { x: 0, z: 0 },
       analysis: SceneAnalysis | null = null,
-      yaw = 0
+      yaw = 0,
+      count = 1
     ) => {
       const boostActive =
         player.boostUntil !== null && player.boostUntil > Date.now();
@@ -335,7 +342,7 @@ export function App() {
         const batch = spawnerRef.current.spawnBatch(
           prev,
           puzzlePieces,
-          7,
+          count,
           playerPos,
           analysis,
           boostActive,
@@ -347,22 +354,6 @@ export function App() {
     [player.boostUntil, player.puzzles]
   );
 
-  const handleDespawn = useCallback((id: string) => {
-    setCollectibles((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
-  useEffect(() => {
-    if (
-      session &&
-      hasStarted &&
-      collectibles.length === 0 &&
-      !initialSpawnRequestedRef.current
-    ) {
-      initialSpawnRequestedRef.current = true;
-      spawnMore();
-    }
-  }, [session, hasStarted, collectibles.length, spawnMore]);
-
   // Refresh boost timer HUD every second when active
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -373,7 +364,15 @@ export function App() {
 
   const handleCollect = useCallback(
     (item: SpawnedCollectible) => {
+      if (player.redeemedCollectibleIds.includes(item.id)) return;
       setCollectibles((prev) => prev.filter((c) => c.id !== item.id));
+      setPlayer((current) => ({
+        ...current,
+        redeemedCollectibleIds: [
+          ...current.redeemedCollectibleIds,
+          item.id,
+        ],
+      }));
 
       const mult =
         player.boostUntil && player.boostUntil > Date.now() ? 2 : 1;
@@ -387,7 +386,14 @@ export function App() {
             coins: p.coins + coinsGain,
             exp: p.exp + expGain,
             playHistory: [
-              makeSessionRecord('AR Field', 1, expGain, coinsGain, 'Collected Darjeeling Coin'),
+              makeSessionRecord(
+                'AR Field',
+                1,
+                expGain,
+                coinsGain,
+                'Collected Darjeeling Coin',
+                item.id
+              ),
               ...p.playHistory.slice(0, 49),
             ],
           }));
@@ -402,7 +408,14 @@ export function App() {
             exp: p.exp + expGain,
             coins: p.coins + coinsGain,
             playHistory: [
-              makeSessionRecord('AR Field', 1, expGain, coinsGain, 'Collected EXP Orb'),
+              makeSessionRecord(
+                'AR Field',
+                1,
+                expGain,
+                coinsGain,
+                'Collected EXP Orb',
+                item.id
+              ),
               ...p.playHistory.slice(0, 49),
             ],
           }));
@@ -423,7 +436,8 @@ export function App() {
                 1,
                 expGain,
                 coinsGain,
-                'Activated 45s Scroll & Cube Boost'
+                'Activated 45s Scroll & Cube Boost',
+                item.id
               ),
               ...p.playHistory.slice(0, 49),
             ],
@@ -449,7 +463,8 @@ export function App() {
                     1,
                     expGain,
                     coinsGain,
-                    'Collected Puzzle Reward'
+                    'Collected Puzzle Reward',
+                    item.id
                   ),
                   ...p.playHistory.slice(0, 49),
                 ],
@@ -483,7 +498,8 @@ export function App() {
                   1,
                   expGain,
                   coinsGain,
-                  `Found Vintage Puzzle Fragment #${pieceIdx + 1}`
+                  `Found Vintage Puzzle Fragment #${pieceIdx + 1}`,
+                  item.id
                 ),
                 ...p.playHistory.slice(0, 49),
               ],
@@ -537,7 +553,8 @@ export function App() {
                   coinsGain,
                   chosenPage !== null
                     ? `Unlocked ${site.name} Page ${chosenPage}/${SCROLL_JOURNAL_PAGE_COUNT}`
-                    : `Collected Scroll (${site.name})`
+                  : `Collected Scroll (${site.name})`,
+                  item.id
                 ),
                 ...p.playHistory.slice(0, 49),
               ],
@@ -562,7 +579,8 @@ export function App() {
                 1,
                 expGain,
                 coinsGain,
-                `Found Mystery Cube (${site.name})`
+                `Found Mystery Cube (${site.name})`,
+                item.id
               ),
               ...p.playHistory.slice(0, 49),
             ],
@@ -573,7 +591,7 @@ export function App() {
         }
       }
     },
-    [player.boostUntil, player.puzzles, showToast]
+    [player.boostUntil, player.puzzles, player.redeemedCollectibleIds, showToast]
   );
 
   const handleClaimScan = (target: NearbyTarget) => {
@@ -808,9 +826,17 @@ export function App() {
       <AuthGateModal
         initialPlayer={createFreshPlayer()}
         onAuthenticated={(newSession, loadedState) => {
-          initialSpawnRequestedRef.current = false;
           setSession(newSession);
-          setPlayer(loadedState ?? createFreshPlayer(newSession.name));
+          const authenticatedPlayer =
+            loadedState ?? createFreshPlayer(newSession.name);
+          setPlayer({
+            ...authenticatedPlayer,
+            redeemedCollectibleIds: Array.isArray(
+              authenticatedPlayer.redeemedCollectibleIds
+            )
+              ? authenticatedPlayer.redeemedCollectibleIds
+              : [],
+          });
           setCollectibles([]);
         }}
       />
@@ -856,8 +882,7 @@ export function App() {
       <ARViewport
         collectibles={collectibles}
         onCollect={handleCollect}
-        onDespawn={handleDespawn}
-        onRequestRespawn={spawnMore}
+        onMovementSpawn={spawnMore}
         onOpenScanner={(target) => setScannerTarget(target)}
         onGpsCoordsChange={setGpsCoords}
         showCameraFeed={settings.showCameraFeed}
@@ -930,14 +955,12 @@ export function App() {
           session={session}
           onUpdateName={(name) => setPlayer((p) => ({ ...p, name }))}
           onLoggedOut={() => {
-            initialSpawnRequestedRef.current = false;
             setSession(null);
             setActiveModal(null);
             setHasStarted(false);
             setStartFading(false);
           }}
           onAccountDeleted={() => {
-            initialSpawnRequestedRef.current = false;
             setSession(null);
             setPlayer(createFreshPlayer());
             setCollectibles([]);

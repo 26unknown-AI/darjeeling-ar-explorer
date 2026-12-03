@@ -105,6 +105,7 @@ export interface PlaySessionRecord {
   expEarned: number;
   coinsEarned: number;
   summary: string;
+  collectibleId?: string;
 }
 
 export interface PlayerState {
@@ -122,6 +123,7 @@ export interface PlayerState {
   puzzles: Record<string, SinglePuzzleProgress>;
   activePuzzleId: string;
   playHistory: PlaySessionRecord[];
+  redeemedCollectibleIds: string[];
 }
 
 export interface LeaderboardEntry {

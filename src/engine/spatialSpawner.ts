@@ -9,7 +9,6 @@ import {
   SpawnedCollectible,
 } from '../types/game';
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const TEN_MIN_MS = 10 * 60 * 1000;
 const MAX_SPAWNS_PER_10_MIN = 28;
 const MIN_POISSON_DIST = 1.45;
@@ -95,7 +94,8 @@ export class SpatialSpawner {
           [...active, ...created],
           playerPos,
           yaw,
-          surfaceY
+          surfaceY,
+          columnIndex
         );
       }
 
@@ -181,14 +181,13 @@ export class SpatialSpawner {
     others: SpawnedCollectible[],
     playerPos: { x: number; z: number },
     yaw: number,
-    surfaceY: number
+    surfaceY: number,
+    columnIndex: 0 | 1 | 2
   ): { x: number; y: number; z: number } | null {
     for (let attempt = 0; attempt < 16; attempt++) {
-      const idx = this.sequenceIndex + attempt + 1;
-      const angle = idx * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4;
-      const radius = 2.8 + Math.sqrt((idx % 9) + 1) * 0.45;
-      const side = Math.sin(angle) * radius;
-      const forward = Math.cos(angle) * radius;
+      const laneAngle = (columnIndex - 1) * 0.55 + (Math.random() - 0.5) * 0.12;
+      const forward = 3 + Math.random() * 2.2;
+      const side = Math.tan(laneAngle) * forward;
       const x =
         playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side;
       const z =

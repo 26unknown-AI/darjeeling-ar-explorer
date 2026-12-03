@@ -70,8 +70,10 @@ riddles, restore archival puzzles, and unlock journal pages.
 ### Draggable and slideable panels
 
 - Both side panels can be opened/collapsed with clear controls and repositioned
-  by dragging their handles. Keep controls touch-friendly and keep dragged
-  panels within the viewport.
+  by dragging their handles. Account and Settings cards are draggable from
+  their title-bar handles. Use pointer capture, bounded `translate3d` movement,
+  and direct transform updates so dragging does not trigger a render per
+  pointer event or compete with the camera gesture.
 - Panel dragging must not initiate camera look or player movement.
 - The right panel is dedicated to **Your Progress**: Coins, EXP, places scanned
   or explored, puzzle completion, and journal-page progress.
@@ -107,11 +109,20 @@ riddles, restore archival puzzles, and unlock journal pages.
 - Divide the portrait playfield into **Column 0**, **Column 1**, and
   **Column 2**. Keep at most four active collectibles on screen, balanced
   across the columns with no more than two in any one column.
-- Unlocked collectibles move down their assigned column like passing traffic.
-  Missed items exit the bottom and despawn; entering pickup proximity locks an
-  item in place. A tap on a locked item claims it and triggers its reward burst.
+- Collectibles remain fixed at their world coordinates. Reproject them from the
+  current player position and camera heading; never animate them independently
+  or despawn them for being missed. They remain available until tapped and
+  redeemed.
+- Lock an item when the player's path enters pickup proximity. A tap on a
+  locked item claims it once, triggers its reward burst, and persists its
+  collectible ID in redeemed progress and play history.
+- Spawn no more than four active items, balanced across the columns, only after
+  meaningful player movement and a changed view or scene. Keep a cooldown
+  between spawns and pause spawning when the player and view remain in the same
+  area.
 - Draw a short, fading pointer/touch trail while the player taps or drags across
-  the stage.
+  the stage. Its canvas must use `pointer-events: none` so it never blocks UI or
+  collectible input.
 - Analyze camera frames using lightweight scene heuristics, with graceful
   fallback when camera or optional analysis support is unavailable.
 - Every collectible receives one placement zone:
@@ -223,9 +234,9 @@ and station coordinates and their individual proximity radii.
 - **Scene analysis:** Canvas-based luminance, obstruction, stair, and doorway
   heuristics. The game must continue if camera analysis is unavailable.
 - **Spatial spawning:** `src/engine/spatialSpawner.ts` caps active collectibles
-  at four and distributes them across three columns. World positions remain
-  available for proximity checks; the portrait renderer animates each item
-  through its assigned column until it locks or despawns.
+  at four and distributes them across three columns. Spawn requests are paced
+  by meaningful movement and camera/scene changes. World positions remain
+  fixed and are projected into the current portrait camera view.
 - **Player data:** `PlayerState` in `src/types/game.ts`, persisted through the
   v3 account/player keys in `src/services/accountDb.ts`.
 - **Content:** `src/data/darjeelingSites.ts` is the source of truth for site,
@@ -261,11 +272,14 @@ and station coordinates and their individual proximity radii.
   no harsh white image squares.
 - The AR playfield shows Columns 0, 1, and 2, with no more than four active
   collectibles and no more than two in any column.
-- Passing collectibles despawn when missed, lock when the player enters
-  proximity, and claim on tap with a visible burst and reward.
-- Pointer/touch input draws a fading trail across the AR stage.
+- Collectibles stay fixed in world coordinates when missed, reproject as the
+  player moves or turns, lock within pickup range, and claim on tap with a
+  visible burst and persisted redeemed history.
+- New collectibles spawn gradually only after meaningful player and view/scene
+  changes; no manual respawn control is shown.
+- Pointer/touch input draws a fading trail across the AR stage without
+  intercepting panel, modal, or collectible interaction.
 - Table, Road, and Stair remain the only placement labels. World positions are
-  used for proximity checks while collectibles pass through the portrait
-  columns.
+  used for proximity checks and camera-relative collectible projection.
 - Missing camera, GPS, or optional music assets do not prevent the core game
   from loading and being played.

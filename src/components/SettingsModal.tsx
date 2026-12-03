@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Settings, X } from 'lucide-react';
+import { AlertTriangle, Grip, Settings, X } from 'lucide-react';
 import { loadAvailableMusicTracks } from '../engine/ambientMusic';
+import { useDraggablePanel } from '../hooks/useDraggablePanel';
 
 export interface GameSettings {
   musicEnabled: boolean;
@@ -30,6 +31,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [musicLibraryError, setMusicLibraryError] = useState<string | null>(
     null
   );
+  const { panelRef, dragStyle, dragHandleProps } =
+    useDraggablePanel<HTMLElement>();
 
   useEffect(() => {
     let active = true;
@@ -88,10 +91,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
+        ref={panelRef}
+        style={dragStyle}
         className="my-auto max-h-[calc(100dvh-1rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-white/15 bg-slate-950/90 p-4 text-white shadow-2xl backdrop-blur-xl sm:p-5"
       >
         <header className="mb-3 flex items-center justify-between sm:mb-4">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              {...dragHandleProps}
+              aria-label="Drag Settings panel"
+              title="Drag to reposition Settings"
+              className="touch-none cursor-grab rounded-lg p-1 text-slate-400 hover:bg-white/10 active:cursor-grabbing"
+            >
+              <Grip className="h-4 w-4" />
+            </button>
             <Settings className="h-5 w-5 text-emerald-200" />
             <h2 id="settings-title" className="text-lg font-bold">
               Settings

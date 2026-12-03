@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PlayerState } from '../types/game';
+import { useDraggablePanel } from '../hooks/useDraggablePanel';
 
 interface ProgressPanelProps {
   player: PlayerState;
@@ -27,77 +28,23 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
   totalPages,
 }) => {
   const [expanded, setExpanded] = useState(true);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const panelRef = useRef<HTMLElement | null>(null);
-  const dragRef = useRef<{
-    x: number;
-    y: number;
-    left: number;
-    top: number;
-    originX: number;
-    originY: number;
-  } | null>(null);
-
-  const startDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const rect = panelRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = {
-      x: event.clientX,
-      y: event.clientY,
-      left: rect.left,
-      top: rect.top,
-      originX: offset.x,
-      originY: offset.y,
-    };
-  };
-
-  const moveDrag = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const drag = dragRef.current;
-    const rect = panelRef.current?.getBoundingClientRect();
-    if (!drag || !rect) return;
-    const minLeft = Math.min(
-      window.innerWidth / 2 + 8,
-      Math.max(8, window.innerWidth - rect.width - 8)
-    );
-    const maxLeft = Math.max(minLeft, window.innerWidth - rect.width - 8);
-    const minTop = 64;
-    const maxTop = Math.max(minTop, window.innerHeight - rect.height - 64);
-    const left = Math.max(
-      minLeft,
-      Math.min(maxLeft, drag.left + event.clientX - drag.x)
-    );
-    const top = Math.max(
-      minTop,
-      Math.min(maxTop, drag.top + event.clientY - drag.y)
-    );
-    setOffset({
-      x: drag.originX + left - drag.left,
-      y: drag.originY + top - drag.top,
-    });
-  };
+  const { panelRef, dragStyle, dragHandleProps } =
+    useDraggablePanel<HTMLElement>('right');
 
   return (
     <aside
       ref={panelRef}
       aria-label="Your Progress"
-      className={`absolute right-3 top-1/2 z-30 max-h-[78vh] -translate-y-1/2 overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl transition-[width,transform] duration-300 ${
+      className={`absolute right-3 top-1/2 z-30 max-h-[78vh] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl transition-[width] duration-300 ${
         expanded ? 'w-52' : 'w-14'
       }`}
-      style={{ transform: `translate(${offset.x}px, calc(-50% + ${offset.y}px))` }}
+      style={dragStyle}
     >
       <header className="flex items-center justify-between gap-1 border-b border-white/10 p-2">
         <button
           type="button"
-          onPointerDown={startDrag}
-          onPointerMove={moveDrag}
-          onPointerUp={() => {
-            dragRef.current = null;
-          }}
-          onPointerCancel={() => {
-            dragRef.current = null;
-          }}
-          className="flex min-w-0 flex-1 touch-none items-center gap-2 rounded-xl px-1 py-1 text-left"
+          {...dragHandleProps}
+          className="flex min-w-0 flex-1 touch-none cursor-grab items-center gap-2 rounded-xl px-1 py-1 text-left active:cursor-grabbing"
           aria-label="Drag Your Progress panel"
           title="Drag to reposition your progress"
         >

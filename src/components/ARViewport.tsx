@@ -5,7 +5,6 @@ import {
   CameraOff,
   Footprints,
   Radar,
-  Sparkles,
 } from 'lucide-react';
 import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
 import { MotionController } from '../engine/motionController';
@@ -27,11 +26,11 @@ export type NearbyTarget =
 interface ARViewportProps {
   collectibles: SpawnedCollectible[];
   onCollect: (item: SpawnedCollectible) => void;
-  onDespawn: (id: string) => void;
-  onRequestRespawn: (
+  onMovementSpawn: (
     playerPos: { x: number; z: number },
     analysis: SceneAnalysis | null,
-    yaw: number
+    yaw: number,
+    count: number
   ) => void;
   onOpenScanner: (target: NearbyTarget) => void;
   onGpsCoordsChange: (coords: { lat: number | null; lng: number | null }) => void;
@@ -54,8 +53,7 @@ interface ProjectedSprite {
 
 interface ColumnMotion {
   columnIndex: 0 | 1 | 2;
-  progress: number;
-  speed: number;
+  homeColumnIndex: 0 | 1 | 2;
   locked: boolean;
 }
 
@@ -122,6 +120,9 @@ const KIND_STYLES: Record<
 
 const PICKUP_RADIUS_METERS = 1.4;
 const WALK_SPEED_MPS = 3.2;
+const SPAWN_COOLDOWN_MS = 9000;
+const MEANINGFUL_MOVE_METERS = 1.8;
+const MEANINGFUL_VIEW_ROTATION = 0.4;
 
 const BASE_REWARDS: Record<CollectibleKind, { exp: number; coins: number }> = {
   coin: { exp: 5, coins: 10 },
@@ -133,6 +134,26 @@ const BASE_REWARDS: Record<CollectibleKind, { exp: number; coins: number }> = {
 };
 
 let sharedAudioCtx: AudioContext | null = null;
+
+function normalizeAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function sceneChangedMeaningfully(
+  previous: SceneAnalysis | null,
+  current: SceneAnalysis | null
+): boolean {
+  if (!previous || !current) return false;
+  return (
+    previous.placementZone !== current.placementZone ||
+    previous.hasStairs !== current.hasStairs ||
+    previous.hasDoorway !== current.hasDoorway ||
+    Math.abs(previous.meanLuminance - current.meanLuminance) >= 24 ||
+    Math.abs(previous.variance - current.variance) >= 32 ||
+    Math.abs(previous.skyRatio - current.skyRatio) >= 0.14 ||
+    Math.abs(previous.groundRatio - current.groundRatio) >= 0.14
+  );
+}
 
 function playCollectChime(): void {
   try {
@@ -185,8 +206,7 @@ function haversineMeters(
 export const ARViewport: React.FC<ARViewportProps> = ({
   collectibles,
   onCollect,
-  onDespawn,
-  onRequestRespawn,
+  onMovementSpawn,
   onOpenScanner,
   onGpsCoordsChange,
   boostActive,
@@ -201,7 +221,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const failedAssetKindsRef = useRef<Set<CollectibleKind>>(new Set());
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
-  const onDespawnRef = useRef(onDespawn);
+  const onMovementSpawnRef = useRef(onMovementSpawn);
+  const analysisRef = useRef<SceneAnalysis | null>(null);
   const boostActiveRef = useRef(boostActive);
   const soundEffectsEnabledRef = useRef(soundEffectsEnabled);
   const trailCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -231,6 +252,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   >({});
   boostActiveRef.current = boostActive;
   soundEffectsEnabledRef.current = soundEffectsEnabled;
+  analysisRef.current = analysis;
 
   useEffect(() => {
     onGpsCoordsChange(gpsCoords);
@@ -260,12 +282,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       const currentMotion = columnMotionRef.current.get(item.id);
       if (currentMotion) {
-        if (columnCounts[currentMotion.columnIndex] >= 2) {
-          currentMotion.columnIndex = columnCounts.indexOf(
-            Math.min(...columnCounts)
-          ) as 0 | 1 | 2;
-        }
-        columnCounts[currentMotion.columnIndex]++;
+        columnCounts[currentMotion.homeColumnIndex]++;
         return;
       }
 
@@ -278,15 +295,10 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           | 1
           | 2;
       }
-      const sameColumnCount = columnCounts[columnIndex]++;
-      const seed = Array.from(item.id).reduce(
-        (total, character) => total + character.charCodeAt(0),
-        0
-      );
+      columnCounts[columnIndex]++;
       columnMotionRef.current.set(item.id, {
         columnIndex,
-        progress: (sameColumnCount === 0 ? 0.08 : 0.48) + (seed % 9) / 100,
-        speed: 0.17 + (seed % 5) * 0.02,
+        homeColumnIndex: columnIndex,
         locked: false,
       });
     });
@@ -297,8 +309,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   }, [onCollect]);
 
   useEffect(() => {
-    onDespawnRef.current = onDespawn;
-  }, [onDespawn]);
+    onMovementSpawnRef.current = onMovementSpawn;
+  }, [onMovementSpawn]);
 
   // Keyboard WASD / Arrow movement
   useEffect(() => {
@@ -425,6 +437,13 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     const initialMotion = motionRef.current.getState();
     let previousX = initialMotion.posX;
     let previousZ = initialMotion.posZ;
+    let previousYaw = initialMotion.yaw;
+    let previousPitch = initialMotion.pitch;
+    let distanceSinceSpawn = 0;
+    let yawSinceSpawn = 0;
+    let pitchSinceSpawn = 0;
+    let lastSpawnAt = Number.NEGATIVE_INFINITY;
+    let spawnScene = analysisRef.current;
 
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
@@ -453,12 +472,49 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       const movementX = currentX - previousX;
       const movementZ = currentZ - previousZ;
       const movementLengthSq = movementX * movementX + movementZ * movementZ;
+      const movementDistance = Math.sqrt(movementLengthSq);
+      distanceSinceSpawn += movementDistance;
+      yawSinceSpawn += Math.abs(normalizeAngle(motion.yaw - previousYaw));
+      pitchSinceSpawn += Math.abs(motion.pitch - previousPitch);
+      const currentAnalysis = analysisRef.current;
+      if (!spawnScene && currentAnalysis) spawnScene = currentAnalysis;
+      const sceneChanged = sceneChangedMeaningfully(spawnScene, currentAnalysis);
+      const movedMeaningfully =
+        distanceSinceSpawn >= MEANINGFUL_MOVE_METERS ||
+        yawSinceSpawn >= MEANINGFUL_VIEW_ROTATION ||
+        pitchSinceSpawn >= 0.28;
+      const viewChangedMeaningfully =
+        sceneChanged ||
+        yawSinceSpawn >= MEANINGFUL_VIEW_ROTATION ||
+        pitchSinceSpawn >= 0.28 ||
+        distanceSinceSpawn >= MEANINGFUL_MOVE_METERS;
+      const activeCollectibles = collectiblesRef.current.filter(
+        (item) => !item.collected
+      ).length;
+      if (
+        movedMeaningfully &&
+        viewChangedMeaningfully &&
+        activeCollectibles < 4 &&
+        now - lastSpawnAt >= SPAWN_COOLDOWN_MS
+      ) {
+        onMovementSpawnRef.current(
+          { x: currentX, z: currentZ },
+          currentAnalysis,
+          motion.yaw,
+          1
+        );
+        distanceSinceSpawn = 0;
+        yawSinceSpawn = 0;
+        pitchSinceSpawn = 0;
+        lastSpawnAt = now;
+        spawnScene = currentAnalysis;
+      }
+
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const sizePx = Math.max(54, Math.min(96, Math.round(w / 4.2)));
       const topPadding = Math.min(120, h * 0.12);
       const nextSprites: ProjectedSprite[] = [];
-      const despawnedIds: string[] = [];
 
       worldPosRef.current.forEach((pos, id) => {
         if (claimedIdsRef.current.has(id)) return;
@@ -469,12 +525,13 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         const lane = columnMotionRef.current.get(id);
         if (!lane) return;
 
-        const offsetX = pos.x - previousX;
-        const offsetZ = pos.z - previousZ;
+        const offsetX = pos.x - currentX;
+        const offsetZ = pos.z - currentZ;
         const pathProgress =
           movementLengthSq > 0
             ? THREE.MathUtils.clamp(
-                (offsetX * movementX + offsetZ * movementZ) /
+                  ((pos.x - previousX) * movementX +
+                    (pos.z - previousZ) * movementZ) /
                   movementLengthSq,
                 0,
                 1
@@ -488,23 +545,34 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         if (!lane.locked && pathDistance <= PICKUP_RADIUS_METERS) {
           lane.locked = true;
         }
-        if (!lane.locked) {
-          lane.progress += dt * lane.speed;
-          if (lane.progress > 1.08) {
-            worldPosRef.current.delete(id);
-            columnMotionRef.current.delete(id);
-            despawnedIds.push(id);
-            return;
-          }
-        }
+
+        const relativeBearing = normalizeAngle(
+          Math.atan2(offsetX, -offsetZ) + motion.yaw
+        );
+        const horizontalFov = 0.96;
+        if (Math.abs(relativeBearing) > horizontalFov) return;
+        const projectedX =
+          w / 2 +
+          (Math.tan(relativeBearing) / Math.tan(horizontalFov)) * (w / 2);
+        const columnIndex = Math.max(
+          0,
+          Math.min(2, Math.floor((projectedX / w) * 3))
+        ) as 0 | 1 | 2;
+        lane.columnIndex = columnIndex;
+        const depth = THREE.MathUtils.clamp(distanceM / 18, 0, 1);
+        const screenX = THREE.MathUtils.clamp(
+          projectedX,
+          sizePx / 2,
+          w - sizePx / 2
+        );
 
         nextSprites.push({
           id,
           kind: item.kind,
-          columnIndex: lane.columnIndex,
-          screenX: ((lane.columnIndex + 0.5) * w) / 3,
+          columnIndex,
+          screenX,
           screenY:
-            topPadding + lane.progress * (h - topPadding + sizePx),
+              topPadding + (1 - depth) * (h - topPadding - sizePx),
           sizePx,
           distanceM,
           zone: item.zone,
@@ -514,7 +582,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       previousX = currentX;
       previousZ = currentZ;
-      despawnedIds.forEach((id) => onDespawnRef.current(id));
+      previousYaw = motion.yaw;
+      previousPitch = motion.pitch;
       setSprites(nextSprites);
     };
 
@@ -559,6 +628,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target.closest('button, [data-collectible]')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, x: e.clientX, y: e.clientY };
   };
 
@@ -717,8 +787,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     };
   }, []);
 
-  const activeCount = collectibles.filter((c) => !c.collected).length;
-
   return (
     <div className="relative w-full h-full overflow-hidden bg-gradient-to-b from-slate-900 via-teal-950 to-slate-950">
       {/* Live Camera Feed */}
@@ -790,7 +858,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           ))}
         </div>
 
-        {/* Passing collectibles lock in place when the player gets close. */}
+        {/* World-anchored collectibles project through the current camera view. */}
         {sprites.map((sp) => {
           const style = KIND_STYLES[sp.kind];
           return (
@@ -914,20 +982,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         <Footprints className="w-5 h-5" />
         <span>Step Forward (+2m)</span>
       </button>
-
-      {/* Respawn helper when all nearby items are collected */}
-      {activeCount === 0 && (
-        <button
-          onClick={() => {
-            const st = motionRef.current.getState();
-            onRequestRespawn({ x: st.posX, z: st.posZ }, analysis, st.yaw);
-          }}
-          className="absolute left-3 top-28 z-20 hud-glass px-3 py-2 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 transition sm:left-4"
-        >
-          <Sparkles className="w-5 h-5" />
-          Spawn Nearby Collectibles
-        </button>
-      )}
 
       <canvas
         ref={trailCanvasRef}

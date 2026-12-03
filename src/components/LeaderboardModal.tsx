@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import {
   Award,
   Coins,
+  Grip,
   LogOut,
   Sparkles,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
+import { useDraggablePanel } from '../hooks/useDraggablePanel';
 import {
   AuthSession,
   deleteAccountAndAllData,
@@ -48,6 +50,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [editingName, setEditingName] = useState(player.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { panelRef, dragStyle, dragHandleProps } =
+    useDraggablePanel<HTMLDivElement>();
 
   const unlockedPagesTotal = SCROLL_JOURNAL_SITES.reduce(
     (sum, site) =>
@@ -94,9 +98,22 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md">
-      <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl">
+      <div
+        ref={panelRef}
+        style={dragStyle}
+        className="flex max-h-[90vh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl"
+      >
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              {...dragHandleProps}
+              aria-label="Drag Account panel"
+              title="Drag to reposition Account"
+              className="touch-none cursor-grab rounded-lg p-1 text-slate-400 hover:bg-white/10 active:cursor-grabbing"
+            >
+              <Grip className="h-4 w-4" />
+            </button>
             <Award className="w-5 h-5 text-amber-400" />
             <div>
               <h2 className="text-sm font-bold text-white sm:text-base">
