@@ -162,18 +162,19 @@ export function App() {
   const [settings, setSettings] = useState<GameSettings>(() => {
     try {
       const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
-      return saved
-        ? {
-            musicEnabled: false,
-            soundEffectsEnabled: true,
-            showCameraFeed: true,
-            ...(JSON.parse(saved) as Partial<GameSettings>),
-          }
-        : {
-            musicEnabled: false,
-            soundEffectsEnabled: true,
-            showCameraFeed: true,
-          };
+      if (saved) {
+        return {
+          soundEffectsEnabled: true,
+          showCameraFeed: true,
+          ...(JSON.parse(saved) as Partial<GameSettings>),
+          musicEnabled: false,
+        };
+      }
+      return {
+        musicEnabled: false,
+        soundEffectsEnabled: true,
+        showCameraFeed: true,
+      };
     } catch {
       return {
         musicEnabled: false,
@@ -255,19 +256,22 @@ export function App() {
   const handleStart = () => {
     if (startFading) return;
     setStartFading(true);
-    if (settings.musicEnabled) {
-      void setAmbientMusicEnabled(true).catch((error: unknown) => {
-        setSettings((current) => ({ ...current, musicEnabled: false }));
-        showToast(
-          error instanceof Error ? error.message : 'Ambient music could not start.'
-        );
-      });
-    }
     window.setTimeout(() => setHasStarted(true), 500);
   };
 
-  const handleToggleMusic = async (enabled: boolean) => {
-    await setAmbientMusicEnabled(enabled);
+  useEffect(() => {
+    const handleMusicError = (event: Event) => {
+      const { detail } = event as CustomEvent<string>;
+      setSettings((current) => ({ ...current, musicEnabled: false }));
+      showToast(detail);
+    };
+    window.addEventListener('darjeeling-music-error', handleMusicError);
+    return () =>
+      window.removeEventListener('darjeeling-music-error', handleMusicError);
+  }, [showToast]);
+
+  const handleToggleMusic = async (enabled: boolean, tracks: string[]) => {
+    await setAmbientMusicEnabled(enabled, tracks);
     setSettings((current) => ({ ...current, musicEnabled: enabled }));
   };
 

@@ -12,6 +12,7 @@ import {
 import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
 import { MotionController } from '../engine/motionController';
 import { SceneAnalyzer } from '../engine/sceneAnalyzer';
+import { loadExtractedImageDataUrl } from '../engine/assetTo3D';
 import {
   CollectibleKind,
   DarjeelingSite,
@@ -217,6 +218,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const [simId, setSimId] = useState<string>('');
   const [locationError, setLocationError] = useState<string | null>(null);
   const [leftPanelOffset, setLeftPanelOffset] = useState({ x: 0, y: 0 });
+  const [preparedAssets, setPreparedAssets] =
+    useState<Record<CollectibleKind, string>>(ASSET_IMAGES);
   boostActiveRef.current = boostActive;
   soundEffectsEnabledRef.current = soundEffectsEnabled;
 
@@ -248,6 +251,25 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   useEffect(() => {
     onCollectRef.current = onCollect;
   }, [onCollect]);
+
+  useEffect(() => {
+    let active = true;
+    const entries = Object.entries(ASSET_IMAGES) as [
+      CollectibleKind,
+      string
+    ][];
+    Promise.all(
+      entries.map(async ([kind, original]) => [
+        kind,
+        (await loadExtractedImageDataUrl(kind)) ?? original,
+      ] as const)
+    ).then((loaded) => {
+      if (active) setPreparedAssets(Object.fromEntries(loaded) as Record<CollectibleKind, string>);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Keyboard WASD / Arrow movement
   useEffect(() => {
@@ -620,9 +642,32 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       />
 
       {/* Simulated Himalayan Backdrop when camera is unavailable */}
-      {cameraError && (
-        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center opacity-50">
-          <div className="w-80 h-80 rounded-full bg-amber-400/10 blur-3xl" />
+      {(cameraError || !showCameraFeed) && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-b from-slate-900 via-[#143b4a] to-[#07151e]"
+        >
+          <div className="absolute inset-x-0 bottom-0 h-3/4 opacity-70">
+            <svg
+              viewBox="0 0 1440 600"
+              preserveAspectRatio="xMidYMax slice"
+              className="h-full w-full"
+            >
+              <path
+                d="M0 390 170 220 310 330 520 110 710 340 930 150 1120 310 1300 120 1440 270V600H0Z"
+                fill="#173744"
+              />
+              <path
+                d="m0 470 210-180 170 140 210-150 205 160 190-180 210 170 145-120 100 90v200H0Z"
+                fill="#0b2632"
+              />
+              <path
+                d="m0 520 230-110 160 55 190-115 200 130 210-105 180 80 165-100 105 55v190H0Z"
+                fill="#081820"
+              />
+            </svg>
+          </div>
+          <div className="absolute left-1/2 top-1/3 h-56 w-56 -translate-x-1/2 rounded-full bg-amber-200/10 blur-3xl" />
         </div>
       )}
 
@@ -648,15 +693,15 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 height: sp.sizePx,
                 transform: 'translate(-50%, -50%)',
               }}
-              className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-[1.4rem] border-4 border-white bg-white p-2 shadow-xl ring-2 ring-slate-400/50 ${style.glow}`}
+              className={`pointer-events-none absolute z-10 flex flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/45 p-2 shadow-xl ring-1 ring-white/10 backdrop-blur-md ${style.glow}`}
             >
               <img
-                src={ASSET_IMAGES[sp.kind]}
+                src={preparedAssets[sp.kind]}
                 alt={style.label}
-                className="pointer-events-none h-full w-full rounded-xl bg-white object-contain p-1.5"
+                className="pointer-events-none h-full w-full rounded-full object-contain p-2 drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)]"
               />
               <span
-                className={`absolute -bottom-3 rounded-full border ${style.ring} bg-white px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-md whitespace-nowrap`}
+                className={`absolute -bottom-3 rounded-full border border-white/15 bg-slate-950/85 px-2 py-0.5 text-[10px] font-bold text-white shadow-md whitespace-nowrap`}
               >
                 {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.distanceM.toFixed(1)}m
               </span>

@@ -93,31 +93,31 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-3xl border border-stone-200 bg-[#FAF7F2] p-5 text-slate-800 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md">
+      <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-bold text-slate-800">
+            <h2 className="text-lg font-bold text-white">
               Explorer Account
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="rounded-full p-1.5 text-slate-600 hover:bg-stone-200"
+            className="rounded-full p-1.5 text-slate-300 hover:bg-white/10"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-stone-200 bg-white p-1 text-xs font-semibold">
+        <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setTab('account')}
             className={`py-1.5 rounded-xl transition ${
               tab === 'account'
-                ? 'bg-slate-800 text-white'
-                  : 'text-slate-600 hover:bg-stone-100'
+                ? 'bg-white/15 text-white'
+                  : 'text-slate-300 hover:bg-white/10'
             }`}
           >
             Account
@@ -127,8 +127,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             onClick={() => setTab('rankings')}
             className={`py-1.5 rounded-xl transition ${
               tab === 'rankings'
-                ? 'bg-slate-800 text-white'
-                  : 'text-slate-600 hover:bg-stone-100'
+                ? 'bg-white/15 text-white'
+                  : 'text-slate-300 hover:bg-white/10'
             }`}
           >
             Rankings
@@ -137,9 +137,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
         {tab === 'account' && (
           <div className="space-y-3 overflow-y-auto pr-1">
-            <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+            <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-300">
               Database:{' '}
-              <span className="font-semibold text-emerald-800">
+              <span className="font-semibold text-emerald-300">
                 {isSupabaseConfigured()
                   ? 'Supabase Cloud Connected'
                   : 'Local Explorer Database (Offline-Safe Fallback)'}
@@ -147,14 +147,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
 
             {session && (
-              <div className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
                 <div className="flex items-center gap-2.5">
                   <UserCheck className="w-5 h-5 text-emerald-700" />
                   <div>
-                    <div className="text-sm font-bold text-slate-800">
+                    <div                     className="text-sm font-bold text-white">
                       {player.name}
                     </div>
-                    <div className="text-xs text-slate-500">{session.email}</div>
+                    <div className="text-xs text-slate-400">{session.email}</div>
                   </div>
                 </div>
 
@@ -165,11 +165,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     onChange={(e) => setEditingName(e.target.value)}
                     maxLength={18}
                     placeholder="Display name"
-                    className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-slate-500 focus:outline-none"
+                    className="flex-1 rounded-xl border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-slate-400 focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-700"
+                    className="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600"
                   >
                     Rename
                   </button>
@@ -180,7 +180,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={handleLogout}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white py-2 text-xs font-semibold text-slate-700 transition hover:bg-stone-100"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     Log Out
@@ -189,7 +189,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => setConfirmDelete(true)}
-                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 py-2 text-xs font-semibold text-rose-800 transition hover:bg-rose-100"
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/10 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete Account &amp; Data
@@ -197,8 +197,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 </div>
 
                 {confirmDelete && (
-                  <div className="space-y-2 rounded-xl border border-rose-300 bg-rose-50 p-3">
-                    <p className="text-xs text-rose-800">
+                  <div className="space-y-2 rounded-xl border border-rose-400/40 bg-rose-500/10 p-3">
+                    <p className="text-xs text-rose-100">
                       This permanently wipes your profile, play history, and
                       account and returns to the login screen.
                     </p>
@@ -214,7 +214,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(false)}
-                        className="flex-1 rounded-lg border border-stone-300 bg-white py-1.5 text-xs text-slate-700"
+                        className="flex-1 rounded-lg border border-white/15 bg-white/5 py-1.5 text-xs text-slate-200"
                       >
                         Cancel
                       </button>
@@ -233,29 +233,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 key={entry.id}
                 className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
                   entry.isSelf
-                    ? 'border-amber-300 bg-amber-50'
-                    : 'border-stone-200 bg-white'
+                    ? 'border-amber-300/30 bg-amber-400/10'
+                    : 'border-white/10 bg-white/5'
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <span className="w-5 text-xs font-bold text-slate-500">
+                  <span className="w-5 text-xs font-bold text-slate-400">
                     #{idx + 1}
                   </span>
                   <div>
-                    <div className="text-xs font-semibold text-slate-800 sm:text-sm">
+                    <div className="text-xs font-semibold text-white sm:text-sm">
                       {entry.name} {entry.isSelf && '(You)'}
                     </div>
-                    <div className="text-[11px] text-slate-500">
+                    <div className="text-[11px] text-slate-400">
                       {entry.pages} Journal Pages
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 text-xs font-semibold">
-                  <span className="flex items-center gap-1 text-sky-800">
+                  <span className="flex items-center gap-1 text-sky-200">
                     <Sparkles className="w-3 h-3" />
                     {entry.exp}
                   </span>
-                  <span className="flex items-center gap-1 text-amber-800">
+                  <span className="flex items-center gap-1 text-amber-200">
                     <Coins className="w-3 h-3" />
                     {entry.coins}
                   </span>

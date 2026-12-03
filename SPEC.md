@@ -1,44 +1,222 @@
-# Project Specification: Darjeeling AR Explorer (`darjeeling-ar-explorer`)
+# Ghoom & beyond: Darjeeling AR
 
-## 1. Project Overview & Tech Stack
-Build a mobile-first and desktop-responsive WebAR exploration game themed around **Darjeeling, West Bengal**. The game works in any real-world location (college campus, Sukna demo routes, or Darjeeling itself), using live camera vision, GPS/motion modes, and organic spatial placement while delivering Darjeeling riddles, heritage scrolls, and a blind jigsaw puzzle.
+## 1. Product and precedence
 
-- **Framework:** React 18 + TypeScript + Vite
-- **3D & WebAR Engine:** Three.js + `GLTFExporter` for `.glb` mesh generation/export
-- **Scene Semantics & Vision:** `@tensorflow/tfjs` + `@tensorflow-models/deeplab` (with fast canvas fallback) + HTML5 Canvas luminance/variance obstruction detector
-- **Styling & Responsive HUD:** Tailwind CSS (supports both **Mobile Portrait** and **Laptop/Desktop Landscape** orientations dynamically)
-- **HTTPS Dev Tunneling:** `@vitejs/plugin-basic-ssl` in `vite.config.ts` so mobile browsers allow camera (`getUserMedia`) and GPS (`navigator.geolocation`) over HTTPS.
-- **State Persistence:** `localStorage` for player profile, EXP, coins, active boost timer, unlocked scrolls, blind puzzle placement state, and local + mock leaderboard rankings.
+This document is the authoritative product specification for the Darjeeling AR
+exploration game. Where older notes or implementation details conflict with
+this document, the requirements here take precedence. These are target product
+requirements, not a claim that every current component already conforms.
 
----
+The experience is a landscape-first WebAR game set around Darjeeling, West
+Bengal. Players create or log into an explorer account, enter a scenic hub,
+then explore local surroundings to collect items, discover landmarks, solve
+riddles, restore archival puzzles, and unlock journal pages.
 
-## 2. Folder Structure & Raw Collectible Pipeline
-```text
-darjeeling-ar-explorer/
-├── public/
-│   └── assets/
-│       └── raw/
-│           ├── boost.jpeg
-│           ├── coin.jpeg
-│           ├── cube.jpeg
-│           ├── exp.jpeg
-│           ├── puzzle-piece.jpeg
-│           └── scroll.jpeg
-├── src/
-│   ├── components/
-│   │   ├── ARViewport.tsx          # Live camera feed + Three.js WebGL overlay + obstruction banner
-│   │   ├── HUDTopBar.tsx           # Account/Leaderboard (top-left), Travel Mode (top-center), EXP/Coins (top-right)
-│   │   ├── HUDDock.tsx             # Puzzle Vault icon + Scroll Journal icon (bottom)
-│   │   ├── BlindPuzzleModal.tsx    # 3x3 blind jigsaw board (no translucent ghost) + snap-validation feedback
-│   │   ├── RiddleCubeModal.tsx     # 1-2 sentence Darjeeling riddle popup with reference image
-│   │   ├── ScrollJournalModal.tsx  # Darjeeling map/list + collected tourist site history cards
-│   │   └── LeaderboardModal.tsx    # Player profile & ranked explorer leaderboard
-│   ├── data/
-│   │   └── darjeelingSites.ts      # 10 verified Darjeeling tourist sites, history, riddles & visual fallbacks
-│   ├── engine/
-│   │   ├── assetTo3D.ts            # Transparent background extractor + 3D mesh & .glb builder
-│   │   ├── sceneAnalyzer.ts        # Sky/Road/Obstruction classification + Dark/Void detection
-│   │   ├── spatialSpawner.ts       # Non-uniform Poisson-Disc + Golden-Angle + 10-min rate/quota spawner
-│   │   └── motionController.ts     # Walking GPS mode vs. Moving Train / Seated Phone mode + orientation sync
-│   └── App.tsx
-└── SPEC.md
+### Decisions that supersede older specifications
+
+- Gameplay and the hub are designed for landscape orientation. Portrait phone
+  screens show a rotate prompt rather than compressing the landscape HUD.
+- Authentication is the first step for users without an active session. The
+  translucent tap-to-start title screen follows authentication and precedes
+  the hub.
+- The main hub uses dark translucent glass controls over Darjeeling scenery or
+  the live AR camera view. Cream-colored cards may remain inside content
+  dialogs, but are not the main HUD treatment.
+- Navigation belongs in a slideable left rail/panel; progress belongs in a
+  slideable right panel. There is no bottom button bar.
+- Collectible artwork uses the standardized PNG assets below, not the former
+  JPEG filenames.
+- Placement metadata is limited to **Table**, **Road**, and **Stair**.
+
+## 2. Account entry and player data
+
+1. A new or signed-out player first sees Account Creation / Login. Account
+   creation is the default choice, with login available on the same screen.
+2. After successful authentication, show a full-screen translucent title card
+   reading **“Ghoom & beyond: Darjeeling AR”**. Tapping anywhere on it smoothly
+   transitions into the landscape hub.
+3. A returning player with a valid saved session may skip the account form but
+   still sees the title card before entering the hub.
+4. Start new progress at **0 Coins and 0 EXP**, with no scans, unlocked pages,
+   puzzle pieces, completed puzzles, or play history carried forward from an
+   older storage version.
+5. Use the fresh `darjeeling_ar_v3_*` storage namespace for player data,
+   accounts, sessions, and settings. Do not silently migrate old player
+   progress into v3.
+6. Account controls provide profile management, logout, and a confirmed
+   Delete Account action that clears the account and its saved game data.
+
+## 3. Landscape hub, HUD, and panels
+
+### Visual direction
+
+- Use an immersive Darjeeling mountain/hub scene as the landscape backdrop.
+  The AR view may use the live rear-camera feed; when the camera is unavailable,
+  provide a scenic Darjeeling fallback rather than a blank or broken view.
+- Main HUD elements are dark, translucent glass pills and cards with readable
+  contrast, restrained borders, blur, and subtle transitions.
+- Keep the scene visible. Avoid large opaque panels over the play area.
+
+### Fixed HUD anchors
+
+- **Top-left:** Account entry point.
+- **Top-right:** Coins counter with `coin.png`, diamond-shaped EXP counter with
+  `exp.png`, and Settings.
+- **Left:** A compact navigation rail that can slide open and collapse.
+- **Right:** A `Your Progress` card that can slide open and collapse.
+- **Bottom:** No persistent button bar or duplicate mission dock.
+
+### Draggable and slideable panels
+
+- Both side panels can be opened/collapsed with clear controls and repositioned
+  by dragging their handles. Keep controls touch-friendly and keep dragged
+  panels within the viewport.
+- Panel dragging must not initiate camera look or player movement.
+- The right panel is dedicated to **Your Progress**: Coins, EXP, places scanned
+  or explored, puzzle completion, and journal-page progress.
+- The left navigation contains the **Missions** section. Its sub-tabs are
+  **Tea**, **Puzzle**, and **Scroll**. Keep game navigation in this rail rather
+  than adding a bottom bar.
+- Put profile, account, and game-preference controls inside Account / Settings
+  panels so they do not clutter the hub.
+
+### Account and Settings
+
+- Settings includes **Music On/Off**, sound effects, and standard gameplay
+  preferences such as camera-feed visibility.
+- Include a confirmed **Delete Account** action in Settings; account
+  management may also be available from Account.
+- Keep settings usable in portrait mode through the rotate overlay's quick
+  Account and Settings access.
+
+### Portrait handling
+
+- On a phone in portrait orientation, cover the landscape HUD with a clean
+  **Rotate to Landscape** screen. Do not render a squashed version of the
+  landscape gameplay controls.
+- Keep Account and Settings shortcuts available on that screen.
+- Return to the hub when the device is rotated to landscape.
+
+## 4. AR movement, placement, and claiming
+
+- The AR view combines the live camera feed, a perspective-projected collectible
+  overlay, and location/movement controls. Support device orientation and GPS
+  where available, plus desktop keyboard, drag-look, and simulated-location
+  controls for development and fallback use.
+- Analyze camera frames using lightweight scene heuristics, with graceful
+  fallback when camera or optional analysis support is unavailable.
+- Every collectible receives one placement zone:
+  - **Table:** indoor/table-like placement.
+  - **Road:** outdoor ground or road placement.
+  - **Stair:** placement aligned with detected steps.
+- Keep placement metadata and player-facing labels consistent with those three
+  names. Doorway or floor analysis may inform placement, but must not introduce
+  additional collectible zones.
+- Once spawned, a collectible remains fixed at its world coordinate. Walking,
+  camera rotation, GPS updates, and **Step Forward (+2m)** move the player or
+  camera only; they must never translate collectibles or make them drift away.
+- Re-centering or changing coordinate origins must preserve the collectible's
+  world anchor and its correct relationship to the player.
+- Claim items reliably when the player's path enters pickup range. Account for
+  movement between frames so a two-meter step cannot skip an item between
+  proximity checks. Claim each item at most once.
+- On claim, play the scale/pop burst, show the reward, and update the
+  appropriate Coins and diamond EXP totals.
+
+## 5. Collectible artwork and audio assets
+
+### PNG collectible set
+
+Use the following image files under `public/assets/raw/` for all collectible
+graphics:
+
+| Collectible | Asset |
+| --- | --- |
+| Coin | `coin.png` |
+| EXP diamond | `exp.png` |
+| Mystery box / cube | `mystery-box.png` |
+| Puzzle piece | `puzzle.png` |
+| Rush / boost | `rush.png` |
+| Scroll | `scroll.png` |
+
+Preserve the PNG alpha channel. If an input image has a white background,
+remove or soften that background during asset preparation/extraction so it
+does not render as a harsh white square. Frame each collectible tightly,
+preserve its aspect ratio, and blend it into the camera/scene with transparent
+materials and a subtle glow or shadow rather than an opaque white tile.
+
+### Music
+
+- Reserve `public/assets/music/` for user-uploaded or otherwise properly
+  licensed audio tracks.
+- Settings' Music On/Off control governs playback. Audio playback must respect
+  browser gesture/autoplay restrictions and must not require a third-party
+  download.
+- The game remains playable when the folder contains no tracks.
+
+## 6. Missions and Darjeeling content
+
+The Missions section exposes these sub-tabs:
+
+- **Tea:** Weather-aware Darjeeling tea guide and recommendation.
+- **Puzzle:** Blind 3×3 archival puzzle collection, piece collection, placement,
+  swaps, reset, and completion rewards.
+- **Scroll:** Archival site journal with unlockable pages and Coins/EXP unlock
+  options.
+
+The current site data in `src/data/darjeelingSites.ts` defines ten Darjeeling
+destinations:
+
+1. Ghoom Railway Station & Yiga Choeling Monastery
+2. Padmaja Naidu Himalayan Zoological Park
+3. Lloyd Botanical Garden
+4. Chowrasta & The Mall
+5. Darjeeling Himalayan Railway (DHR Toy Train)
+6. Batasia Loop & War Memorial
+7. Tiger Hill Sunrise Point
+8. Happy Valley Tea Estate
+9. Himalayan Mountaineering Institute (HMI)
+10. Japanese Peace Pagoda
+
+The same source defines three DHR gateway locations: Sukna Station, Tindharia
+Station & Workshop, and Kurseong Station. GPS scanning uses the configured site
+and station coordinates and their individual proximity radii.
+
+## 7. Implementation boundaries and source of truth
+
+- **UI:** React 18, TypeScript, Vite, and Tailwind CSS.
+- **AR and motion:** Rear-camera `getUserMedia`, GPS and device-orientation
+  inputs, keyboard/drag controls, and Three.js camera projection helpers.
+- **Scene analysis:** Canvas-based luminance, obstruction, stair, and doorway
+  heuristics. The game must continue if camera analysis is unavailable.
+- **Spatial spawning:** `src/engine/spatialSpawner.ts` places collectibles
+  relative to the player at spawn time; later player movement does not mutate
+  their world positions.
+- **Player data:** `PlayerState` in `src/types/game.ts`, persisted through the
+  v3 account/player keys in `src/services/accountDb.ts`.
+- **Content:** `src/data/darjeelingSites.ts` is the source of truth for site,
+  journal, and DHR gateway content.
+- **Main hub structure:** `src/App.tsx`, `src/components/ARViewport.tsx`,
+  `src/components/HUDTopBar.tsx`, `src/components/HUDDock.tsx`, and the side
+  panel components. `HUDDock` content belongs in the Missions side panel; it
+  must not be presented as a bottom button bar.
+
+## 8. Acceptance criteria
+
+- A new visitor must create an account or log in before entering the hub.
+- The authenticated player sees the exact game name on a translucent,
+  tap-to-start title screen before the hub.
+- Portrait phones see the rotate prompt and Account / Settings shortcuts;
+  landscape gameplay remains legible and unsquashed.
+- The landscape hub has a left navigation rail, a draggable/collapsible
+  `Your Progress` panel on the right, Account top-left, and Coins, diamond EXP,
+  and Settings top-right. No bottom button bar is present.
+- Tea, Puzzle, and Scroll are available as sub-tabs under Missions.
+- Settings supports Music On/Off and confirmed account deletion.
+- All six collectible references resolve to the PNG assets listed above, with
+  no harsh white image squares.
+- Table, Road, and Stair are the only placement labels. Collectibles remain
+  world-fixed during player movement and are reliably claimed along the
+  player's movement path with a visible pop/reward.
+- Missing camera, GPS, or optional music assets do not prevent the core game
+  from loading and being played.

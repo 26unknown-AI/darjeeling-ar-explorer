@@ -250,6 +250,15 @@ export async function loadExtractedTexture(
   });
 }
 
+export async function loadExtractedImageDataUrl(
+  kind: CollectibleKind
+): Promise<string | null> {
+  const texture = await loadExtractedTexture(kind);
+  if (!texture) return null;
+  const image = texture.image;
+  return image instanceof HTMLCanvasElement ? image.toDataURL('image/png') : null;
+}
+
 function addFrontBackFaces(
   group: THREE.Group,
   texture: THREE.CanvasTexture | null,
