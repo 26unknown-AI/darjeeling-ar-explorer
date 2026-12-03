@@ -69,7 +69,9 @@ export class SpatialSpawner {
       if (sceneAnalysis?.hasStairs && stairStepsPlaced < 3) {
         zone = 'stair';
         const forward = 2.2 + stairStepsPlaced * 0.8;
-        const side = (stairStepsPlaced - 1) * 0.3;
+        const laneAngle = (columnIndex - 1) * 0.55;
+        const side =
+          Math.tan(laneAngle) * forward + (stairStepsPlaced - 1) * 0.12;
         pos = {
           x: playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side,
           y: -1.1 + stairStepsPlaced * 0.22,
@@ -80,7 +82,8 @@ export class SpatialSpawner {
         zone = sceneAnalysis.placementZone;
         const sideMult = sceneAnalysis.doorSide === 'left' ? -1 : 1;
         const forward = 2.8;
-        const side = sideMult * 1.1;
+        const laneAngle = (columnIndex - 1) * 0.55;
+        const side = Math.tan(laneAngle) * forward + sideMult * 0.25;
         pos = {
           x: playerPos.x - Math.sin(yaw) * forward + Math.cos(yaw) * side,
           y: -0.4,

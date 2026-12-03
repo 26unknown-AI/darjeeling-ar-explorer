@@ -109,22 +109,27 @@ riddles, restore archival puzzles, and unlock journal pages.
 - Divide the portrait playfield into **Column 0**, **Column 1**, and
   **Column 2**. Keep at most four active collectibles on screen, balanced
   across the columns with no more than two in any one column.
+- Render every collectible at its assigned column's horizontal center, with
+  enough padding to keep its badge inside the column and above bottom controls.
 - Collectibles remain fixed at their world coordinates. Reproject them from the
   current player position and camera heading; never animate them independently
-  or despawn them for being missed. They remain available until tapped and
+  or despawn them for being missed. They remain available until reached and
   redeemed.
-- Lock an item when the player's path enters pickup proximity. A tap on a
-  locked item claims it once, triggers its reward burst, and persists its
-  collectible ID in redeemed progress and play history.
+- Track player-to-anchor distance and claim an item once the player's path
+  enters pickup range. Trigger its reward burst and persist its collectible ID
+  in redeemed progress and play history.
 - Spawn no more than four active items, balanced across the columns, only after
-  meaningful player movement and a changed view or scene. Keep a cooldown
-  between spawns and pause spawning when the player and view remain in the same
-  area.
+  meaningful player movement and a stable, changed view or scene. Use gyroscope
+  deadbands and stable scene/object signatures to ignore camera shake. Keep a
+  cooldown between spawns and pause spawning when the player and view remain in
+  the same area.
 - Draw a short, fading pointer/touch trail while the player taps or drags across
   the stage. Its canvas must use `pointer-events: none` so it never blocks UI or
   collectible input.
-- Analyze camera frames using lightweight scene heuristics, with graceful
-  fallback when camera or optional analysis support is unavailable.
+- Analyze camera frames using lightweight scene heuristics and the
+  MediaPipe Tasks Vision EfficientDet-Lite0 object detector in video mode.
+  Fall back to the heuristics if the WASM runtime or model weights cannot be
+  loaded.
 - Every collectible receives one placement zone:
   - **Table:** indoor/table-like placement.
   - **Road:** outdoor ground or road placement.
@@ -137,9 +142,8 @@ riddles, restore archival puzzles, and unlock journal pages.
   camera only; they must never translate collectibles or make them drift away.
 - Re-centering or changing coordinate origins must preserve the collectible's
   world anchor and its correct relationship to the player.
-- Lock items reliably when the player's path enters pickup range. Account for
-  movement between frames so a two-meter step cannot skip an item between
-  proximity checks. Claim each locked item at most once, on tap.
+- Detect meaningful movement between frames so a two-meter step cannot skip an
+  anchor; claim it once the player reaches pickup range.
 - On claim, play the scale/pop burst, show the reward, and update the
   appropriate Coins, diamond EXP, or jigsaw-piece inventory.
 
@@ -231,8 +235,10 @@ and station coordinates and their individual proximity radii.
 - **AR and motion:** Rear-camera `getUserMedia`, GPS and device-orientation
   inputs, keyboard/drag controls, fixed-world proximity checks, and
   three-column portrait rendering.
-- **Scene analysis:** Canvas-based luminance, obstruction, stair, and doorway
-  heuristics. The game must continue if camera analysis is unavailable.
+- **Scene analysis:** MediaPipe Tasks Vision EfficientDet-Lite0 object
+  detection in video mode plus canvas-based luminance, obstruction, stair, and
+  doorway heuristics. The game must continue if model weights or camera
+  analysis are unavailable.
 - **Spatial spawning:** `src/engine/spatialSpawner.ts` caps active collectibles
   at four and distributes them across three columns. Spawn requests are paced
   by meaningful movement and camera/scene changes. World positions remain
@@ -271,12 +277,14 @@ and station coordinates and their individual proximity radii.
 - All six collectible references resolve to the PNG assets listed above, with
   no harsh white image squares.
 - The AR playfield shows Columns 0, 1, and 2, with no more than four active
-  collectibles and no more than two in any column.
-- Collectibles stay fixed in world coordinates when missed, reproject as the
-  player moves or turns, lock within pickup range, and claim on tap with a
-  visible burst and persisted redeemed history.
-- New collectibles spawn gradually only after meaningful player and view/scene
-  changes; no manual respawn control is shown.
+  collectibles and no more than two assigned to any column. Each badge is
+  centered with horizontal padding and stays clear of bottom controls.
+- Collectibles stay fixed in world coordinates, reproject as the player moves
+  or turns, and are claimed on entering pickup range with a visible burst and
+  persisted redeemed history.
+- New collectibles spawn gradually only after meaningful movement and stable
+  view/scene changes; minor camera shake does not cause drift or spawning. The
+  MediaPipe detector falls back to heuristics when its WASM/model is unavailable.
 - Pointer/touch input draws a fading trail across the AR stage without
   intercepting panel, modal, or collectible interaction.
 - Table, Road, and Stair remain the only placement labels. World positions are

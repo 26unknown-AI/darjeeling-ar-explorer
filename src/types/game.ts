@@ -22,6 +22,7 @@ export interface SceneAnalysis {
   doorSide: 'left' | 'right' | null;
   isIndoor: boolean;
   timestamp: number;
+  visionSignature: string | null;
 }
 
 export interface ArchivalPage {

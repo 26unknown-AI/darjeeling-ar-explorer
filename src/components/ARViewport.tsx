@@ -151,8 +151,24 @@ function sceneChangedMeaningfully(
     Math.abs(previous.meanLuminance - current.meanLuminance) >= 24 ||
     Math.abs(previous.variance - current.variance) >= 32 ||
     Math.abs(previous.skyRatio - current.skyRatio) >= 0.14 ||
-    Math.abs(previous.groundRatio - current.groundRatio) >= 0.14
+    Math.abs(previous.groundRatio - current.groundRatio) >= 0.14 ||
+    (previous.visionSignature !== null &&
+      current.visionSignature !== null &&
+      previous.visionSignature !== current.visionSignature)
   );
+}
+
+function getSceneSignature(analysis: SceneAnalysis): string {
+  return [
+    analysis.placementZone,
+    analysis.hasStairs,
+    analysis.hasDoorway,
+    Math.floor(analysis.meanLuminance / 24),
+    Math.floor(analysis.variance / 32),
+    Math.floor(analysis.skyRatio / 0.14),
+    Math.floor(analysis.groundRatio / 0.14),
+    analysis.visionSignature ?? 'vision-pending',
+  ].join(':');
 }
 
 function playCollectChime(): void {
@@ -255,6 +271,12 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   analysisRef.current = analysis;
 
   useEffect(() => {
+    const analyzer = new SceneAnalyzer();
+    analyzerRef.current = analyzer;
+    return () => analyzer.dispose();
+  }, []);
+
+  useEffect(() => {
     onGpsCoordsChange(gpsCoords);
   }, [gpsCoords, onGpsCoordsChange]);
 
@@ -355,6 +377,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
           setCameraError(null);
+          void analyzerRef.current.initObjectDetector();
         }
       } catch {
         if (!cancelled) {
@@ -437,13 +460,18 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     const initialMotion = motionRef.current.getState();
     let previousX = initialMotion.posX;
     let previousZ = initialMotion.posZ;
-    let previousYaw = initialMotion.yaw;
-    let previousPitch = initialMotion.pitch;
+    let spawnYaw = initialMotion.yaw;
+    let spawnPitch = initialMotion.pitch;
+    let yawTarget = initialMotion.yaw;
+    let projectedYaw = initialMotion.yaw;
     let distanceSinceSpawn = 0;
-    let yawSinceSpawn = 0;
-    let pitchSinceSpawn = 0;
     let lastSpawnAt = Number.NEGATIVE_INFINITY;
     let spawnScene = analysisRef.current;
+    let lastAnalysisTimestamp = -1;
+    let candidateSceneKey: string | null = null;
+    let candidateSceneSince = 0;
+    let candidateSceneSamples = 0;
+    let stableSceneChange = false;
 
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
@@ -474,19 +502,58 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       const movementLengthSq = movementX * movementX + movementZ * movementZ;
       const movementDistance = Math.sqrt(movementLengthSq);
       distanceSinceSpawn += movementDistance;
-      yawSinceSpawn += Math.abs(normalizeAngle(motion.yaw - previousYaw));
-      pitchSinceSpawn += Math.abs(motion.pitch - previousPitch);
+      const yawFromSpawn = Math.abs(normalizeAngle(motion.yaw - spawnYaw));
+      const pitchFromSpawn = Math.abs(motion.pitch - spawnPitch);
+      const yawTargetDelta = normalizeAngle(motion.yaw - yawTarget);
+      if (Math.abs(yawTargetDelta) >= 0.035) yawTarget = motion.yaw;
+      projectedYaw = normalizeAngle(
+        projectedYaw +
+          normalizeAngle(yawTarget - projectedYaw) * Math.min(1, dt * 9)
+      );
+
       const currentAnalysis = analysisRef.current;
       if (!spawnScene && currentAnalysis) spawnScene = currentAnalysis;
-      const sceneChanged = sceneChangedMeaningfully(spawnScene, currentAnalysis);
+      if (
+        spawnScene &&
+        currentAnalysis?.visionSignature !== null &&
+        currentAnalysis?.visionSignature !== undefined &&
+        spawnScene.visionSignature === null
+      ) {
+        spawnScene = {
+          ...spawnScene,
+          visionSignature: currentAnalysis.visionSignature,
+        };
+      }
+      if (
+        currentAnalysis &&
+        currentAnalysis.timestamp !== lastAnalysisTimestamp
+      ) {
+        lastAnalysisTimestamp = currentAnalysis.timestamp;
+        if (sceneChangedMeaningfully(spawnScene, currentAnalysis)) {
+          const sceneKey = getSceneSignature(currentAnalysis);
+          if (sceneKey === candidateSceneKey) {
+            candidateSceneSamples++;
+          } else {
+            candidateSceneKey = sceneKey;
+            candidateSceneSince = now;
+            candidateSceneSamples = 1;
+          }
+          stableSceneChange =
+            candidateSceneSamples >= 2 && now - candidateSceneSince >= 600;
+        } else {
+          candidateSceneKey = null;
+          candidateSceneSamples = 0;
+          stableSceneChange = false;
+        }
+      }
       const movedMeaningfully =
         distanceSinceSpawn >= MEANINGFUL_MOVE_METERS ||
-        yawSinceSpawn >= MEANINGFUL_VIEW_ROTATION ||
-        pitchSinceSpawn >= 0.28;
+        yawFromSpawn >= MEANINGFUL_VIEW_ROTATION ||
+        pitchFromSpawn >= 0.28;
       const viewChangedMeaningfully =
-        sceneChanged ||
-        yawSinceSpawn >= MEANINGFUL_VIEW_ROTATION ||
-        pitchSinceSpawn >= 0.28 ||
+        stableSceneChange ||
+        yawFromSpawn >= MEANINGFUL_VIEW_ROTATION ||
+        pitchFromSpawn >= 0.28 ||
         distanceSinceSpawn >= MEANINGFUL_MOVE_METERS;
       const activeCollectibles = collectiblesRef.current.filter(
         (item) => !item.collected
@@ -504,17 +571,36 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           1
         );
         distanceSinceSpawn = 0;
-        yawSinceSpawn = 0;
-        pitchSinceSpawn = 0;
+        spawnYaw = motion.yaw;
+        spawnPitch = motion.pitch;
         lastSpawnAt = now;
         spawnScene = currentAnalysis;
+        candidateSceneKey = null;
+        candidateSceneSamples = 0;
+        stableSceneChange = false;
       }
 
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
-      const sizePx = Math.max(54, Math.min(96, Math.round(w / 4.2)));
+      const columnWidth = w / 3;
+      const horizontalPadding = Math.max(10, w * 0.025);
+      const sizePx = Math.max(
+        1,
+        Math.min(
+          96,
+          Math.round(w / 4.2),
+          Math.floor(columnWidth - horizontalPadding * 2)
+        )
+      );
       const topPadding = Math.min(120, h * 0.12);
+      const bottomSafeArea = Math.max(200, h * 0.2);
+      const lowestCenterY = Math.max(
+        topPadding + sizePx / 2,
+        h - bottomSafeArea - sizePx / 2
+      );
       const nextSprites: ProjectedSprite[] = [];
+      const reachedCollectibles: Array<{ id: string; x: number; y: number }> =
+        [];
 
       worldPosRef.current.forEach((pos, id) => {
         if (claimedIdsRef.current.has(id)) return;
@@ -542,37 +628,41 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         const pathDistance = Math.hypot(pos.x - nearestX, pos.z - nearestZ);
         const distanceM = Math.hypot(pos.x - currentX, pos.z - currentZ);
 
-        if (!lane.locked && pathDistance <= PICKUP_RADIUS_METERS) {
+        const enteredPickupRange =
+          !lane.locked && pathDistance <= PICKUP_RADIUS_METERS;
+        if (enteredPickupRange) {
           lane.locked = true;
         }
 
         const relativeBearing = normalizeAngle(
-          Math.atan2(offsetX, -offsetZ) + motion.yaw
+          Math.atan2(offsetX, -offsetZ) + projectedYaw
         );
         const horizontalFov = 0.96;
-        if (Math.abs(relativeBearing) > horizontalFov) return;
         const projectedX =
           w / 2 +
           (Math.tan(relativeBearing) / Math.tan(horizontalFov)) * (w / 2);
         const columnIndex = Math.max(
           0,
-          Math.min(2, Math.floor((projectedX / w) * 3))
+          Math.min(2, Math.floor((THREE.MathUtils.clamp(projectedX, 0, w) / w) * 3))
         ) as 0 | 1 | 2;
         lane.columnIndex = columnIndex;
         const depth = THREE.MathUtils.clamp(distanceM / 18, 0, 1);
-        const screenX = THREE.MathUtils.clamp(
-          projectedX,
-          sizePx / 2,
-          w - sizePx / 2
-        );
+        const screenX = (columnIndex + 0.5) * columnWidth;
+        const screenY =
+          topPadding + (1 - depth) * (lowestCenterY - topPadding);
+
+        if (enteredPickupRange) {
+          reachedCollectibles.push({ id, x: screenX, y: screenY });
+          return;
+        }
+        if (Math.abs(relativeBearing) > horizontalFov) return;
 
         nextSprites.push({
           id,
           kind: item.kind,
           columnIndex,
           screenX,
-          screenY:
-              topPadding + (1 - depth) * (h - topPadding - sizePx),
+          screenY,
           sizePx,
           distanceM,
           zone: item.zone,
@@ -582,8 +672,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
       previousX = currentX;
       previousZ = currentZ;
-      previousYaw = motion.yaw;
-      previousPitch = motion.pitch;
+      reachedCollectibles.forEach(({ id, x, y }) => redeemItem(id, x, y));
       setSprites(nextSprites);
     };
 
@@ -867,8 +956,8 @@ export const ARViewport: React.FC<ARViewportProps> = ({
               key={sp.id}
               data-collectible
               disabled={!sp.locked}
-              aria-label={`${style.label} in column ${sp.columnIndex}${sp.locked ? ', tap to claim' : ', get closer to lock'}`}
-              title={sp.locked ? 'Tap to claim' : 'Move closer to lock'}
+              aria-label={`${style.label} in column ${sp.columnIndex}${sp.locked ? ', within pickup range' : ', approach to collect'}`}
+              title={sp.locked ? 'Within pickup range' : 'Move closer to collect'}
               onClick={() => {
                 if (sp.locked) redeemItem(sp.id, sp.screenX, sp.screenY);
               }}
@@ -902,13 +991,13 @@ export const ARViewport: React.FC<ARViewportProps> = ({
               <span
                 className="pointer-events-none absolute -bottom-4 rounded-full border border-white/15 bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-md whitespace-nowrap"
               >
-                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.locked ? 'TAP' : `${sp.distanceM.toFixed(1)}m`}
+                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.locked ? 'NEAR' : `${sp.distanceM.toFixed(1)}m`}
               </span>
             </button>
           );
         })}
 
-        {/* Reward burst after a locked collectible is tapped. */}
+        {/* Reward burst after a collectible enters pickup range. */}
         {bursts.map((b) => (
           <div
             key={b.id}

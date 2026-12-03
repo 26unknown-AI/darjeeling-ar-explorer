@@ -9,6 +9,7 @@
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
     "@tensorflow-models/deeplab": "^0.2.1",
     "@tensorflow/tfjs": "^4.22.0",
     "lucide-react": "^0.460.0",
