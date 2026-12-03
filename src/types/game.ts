@@ -6,7 +6,7 @@ export type CollectibleKind =
   | 'cube'
   | 'scroll';
 
-export type SceneZone = 'sky' | 'ground' | 'air' | 'stairs' | 'doorway';
+export type SceneZone = 'table' | 'road' | 'stair';
 
 export interface SceneAnalysis {
   isObstructed: boolean;
@@ -17,6 +17,7 @@ export interface SceneAnalysis {
   groundRatio: number;
   hasStairs: boolean;
   hasDoorway: boolean;
+  placementZone: SceneZone;
   hasFloorPlane: boolean;
   doorSide: 'left' | 'right' | null;
   isIndoor: boolean;

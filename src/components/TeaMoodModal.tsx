@@ -250,6 +250,9 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
           <div className="flex min-w-0 items-center gap-2.5">
             <Coffee className="h-5 w-5 shrink-0 text-emerald-800" />
             <div className="min-w-0">
+              <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-800">
+                Missions · Tea
+              </p>
               <h2 className="truncate text-lg font-bold text-slate-800">
                 Darjeeling Tea Guide
               </h2>

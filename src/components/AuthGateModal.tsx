@@ -72,7 +72,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
             <Mountain className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-bold tracking-tight text-slate-800">
-            Ghoom &amp; Beyond: Darjeeling AR
+            Ghoom &amp; beyond: Darjeeling AR
           </h1>
           <p className="mt-1 text-xs text-slate-600">
             Sign in or create an explorer account to begin your Himalayan AR
@@ -174,8 +174,8 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
             {busy
               ? 'Connecting...'
               : mode === 'signup'
-              ? 'Create Account & Enter AR'
-              : 'Sign In & Resume Journey'}
+              ? 'Create Account & Continue'
+              : 'Sign In & Continue'}
           </button>
         </form>
 

@@ -50,17 +50,12 @@ export class SpatialSpawner {
       if (this.spawnTimestamps.length >= MAX_SPAWNS_PER_10_MIN) break;
 
       const kind = this.pickKind(collectedPuzzlePieces, boostActive);
-      let zone: SceneZone =
-        kind === 'scroll' || kind === 'boost'
-          ? 'sky'
-          : kind === 'puzzle' || kind === 'coin'
-          ? 'ground'
-          : 'air';
+      let zone: SceneZone = sceneAnalysis?.placementZone ?? 'road';
 
       let pos: { x: number; y: number; z: number } | null = null;
 
       if (sceneAnalysis?.hasStairs && stairStepsPlaced < 3) {
-        zone = 'stairs';
+        zone = 'stair';
         const forward = 2.2 + stairStepsPlaced * 0.8;
         const side = (stairStepsPlaced - 1) * 0.3;
         pos = {
@@ -70,7 +65,7 @@ export class SpatialSpawner {
         };
         stairStepsPlaced++;
       } else if (sceneAnalysis?.hasDoorway && !doorwayPlaced) {
-        zone = 'doorway';
+        zone = sceneAnalysis.placementZone;
         const sideMult = sceneAnalysis.doorSide === 'left' ? -1 : 1;
         const forward = 2.8;
         const side = sideMult * 1.1;
@@ -82,8 +77,7 @@ export class SpatialSpawner {
         doorwayPlaced = true;
       } else {
         const surfaceY =
-          sceneAnalysis?.hasFloorPlane === false ? -0.75 : -1.1;
-        zone = sceneAnalysis?.hasFloorPlane === false ? 'air' : 'ground';
+          sceneAnalysis?.placementZone === 'table' ? -0.75 : -1.1;
         pos = this.findPoissonPosition(
           [...active, ...created],
           playerPos,

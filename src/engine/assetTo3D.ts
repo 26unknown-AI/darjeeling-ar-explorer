@@ -3,12 +3,12 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { CollectibleKind } from '../types/game';
 
 const RAW_ASSET_PATHS: Record<CollectibleKind, string> = {
-  boost: '/assets/raw/boost.jpeg',
+  boost: '/assets/raw/rush.png',
   coin: '/assets/raw/coin.png',
-  cube: '/assets/raw/cube.jpeg',
-  exp: '/assets/raw/exp.jpeg',
-  puzzle: '/assets/raw/puzzle-piece.jpeg',
-  scroll: '/assets/raw/scroll.jpeg',
+  cube: '/assets/raw/mystery-box.png',
+  exp: '/assets/raw/exp.png',
+  puzzle: '/assets/raw/puzzle.png',
+  scroll: '/assets/raw/scroll.png',
 };
 
 const KIND_COLORS: Record<CollectibleKind, number> = {

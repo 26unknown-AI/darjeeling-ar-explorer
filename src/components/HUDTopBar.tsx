@@ -1,10 +1,11 @@
 import React from 'react';
-import { Coins, Sparkles, Trophy, Zap } from 'lucide-react';
+import { Settings, Trophy, Zap } from 'lucide-react';
 import { PlayerState } from '../types/game';
 
 interface HUDTopBarProps {
   player: PlayerState;
   onOpenAccountHub: () => void;
+  onOpenSettings: () => void;
 }
 
 interface ResourceCylinderProps {
@@ -51,6 +52,7 @@ const ResourceCylinder: React.FC<ResourceCylinderProps> = ({
 export const HUDTopBar: React.FC<HUDTopBarProps> = ({
   player,
   onOpenAccountHub,
+  onOpenSettings,
 }) => {
   const boostActive =
     player.boostUntil !== null && player.boostUntil > Date.now();
@@ -94,21 +96,42 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
           </div>
         )}
         <ResourceCylinder
-          label="EXP"
-          value={player.exp}
-          cap={5000}
-          color="bg-sky-300"
-          trackColor="bg-gradient-to-r from-sky-200 to-sky-400"
-          icon={<Sparkles className="h-5 w-5 shrink-0 text-sky-800" />}
-        />
-        <ResourceCylinder
           label="Coins"
           value={player.coins}
           cap={1500}
           color="bg-amber-300"
           trackColor="bg-gradient-to-r from-amber-200 to-amber-400"
-          icon={<Coins className="h-5 w-5 shrink-0 text-amber-800" />}
+          icon={
+            <img
+              src="/assets/raw/coin.png"
+              alt=""
+              className="h-5 w-5 shrink-0 object-contain"
+            />
+          }
         />
+        <ResourceCylinder
+          label="EXP"
+          value={player.exp}
+          cap={5000}
+          color="bg-sky-300"
+          trackColor="bg-gradient-to-r from-sky-200 to-sky-400"
+          icon={
+            <img
+              src="/assets/raw/exp.png"
+              alt=""
+              className="h-5 w-5 shrink-0 object-contain"
+            />
+          }
+        />
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Open Settings"
+          title="Settings"
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-[#FAF7F2]/95 text-slate-700 shadow-lg backdrop-blur-md transition hover:bg-white sm:h-10 sm:w-10"
+        >
+          <Settings className="h-5 w-5" />
+        </button>
       </div>
     </header>
   );

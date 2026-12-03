@@ -5,6 +5,7 @@ import {
   CameraOff,
   Crosshair,
   Footprints,
+  Grip,
   Radar,
   Sparkles,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
   DarjeelingSite,
   GatewayStation,
   SceneAnalysis,
+  SceneZone,
   SpawnedCollectible,
 } from '../types/game';
 
@@ -31,10 +33,11 @@ interface ARViewportProps {
     analysis: SceneAnalysis | null,
     yaw: number
   ) => void;
-  onLocationRecentered: (offset: { x: number; z: number }) => void;
   onOpenScanner: (target: NearbyTarget) => void;
   onGpsCoordsChange: (coords: { lat: number | null; lng: number | null }) => void;
   boostActive: boolean;
+  showCameraFeed: boolean;
+  soundEffectsEnabled: boolean;
 }
 
 interface ProjectedSprite {
@@ -44,6 +47,7 @@ interface ProjectedSprite {
   screenY: number;
   sizePx: number;
   distanceM: number;
+  zone: SceneZone;
 }
 
 interface RadialBurst {
@@ -55,12 +59,12 @@ interface RadialBurst {
 }
 
 const ASSET_IMAGES: Record<CollectibleKind, string> = {
-  boost: '/assets/raw/boost.jpeg',
+  boost: '/assets/raw/rush.png',
   coin: '/assets/raw/coin.png',
-  cube: '/assets/raw/cube.jpeg',
-  exp: '/assets/raw/exp.jpeg',
-  puzzle: '/assets/raw/puzzle-piece.jpeg',
-  scroll: '/assets/raw/scroll.jpeg',
+  cube: '/assets/raw/mystery-box.png',
+  exp: '/assets/raw/exp.png',
+  puzzle: '/assets/raw/puzzle.png',
+  scroll: '/assets/raw/scroll.png',
 };
 
 const KIND_STYLES: Record<
@@ -171,10 +175,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   collectibles,
   onCollect,
   onRequestRespawn,
-  onLocationRecentered,
   onOpenScanner,
   onGpsCoordsChange,
   boostActive,
+  showCameraFeed,
+  soundEffectsEnabled,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -184,6 +189,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   const collectiblesRef = useRef<SpawnedCollectible[]>(collectibles);
   const onCollectRef = useRef(onCollect);
   const boostActiveRef = useRef(boostActive);
+  const soundEffectsEnabledRef = useRef(soundEffectsEnabled);
   const keysRef = useRef<Set<string>>(new Set());
   const motionRef = useRef<MotionController>(new MotionController());
   const analyzerRef = useRef<SceneAnalyzer>(new SceneAnalyzer());
@@ -192,6 +198,13 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     x: 0,
     y: 0,
   });
+  const leftPanelDragRef = useRef<{
+    active: boolean;
+    x: number;
+    y: number;
+    originX: number;
+    originY: number;
+  }>({ active: false, x: 0, y: 0, originX: 0, originY: 0 });
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<SceneAnalysis | null>(null);
@@ -203,7 +216,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
   }>({ lat: null, lng: null });
   const [simId, setSimId] = useState<string>('');
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [leftPanelOffset, setLeftPanelOffset] = useState({ x: 0, y: 0 });
   boostActiveRef.current = boostActive;
+  soundEffectsEnabledRef.current = soundEffectsEnabled;
 
   useEffect(() => {
     onGpsCoordsChange(gpsCoords);
@@ -335,7 +350,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
     claimedIdsRef.current.add(id);
     worldPosRef.current.delete(id);
-    playCollectChime();
+    if (soundEffectsEnabledRef.current) playCollectChime();
     triggerBurstAt(screenX, screenY, item.kind);
     onCollectRef.current(item);
   };
@@ -387,6 +402,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         );
       }
 
+      const previousPlayerPosition = camera.position.clone();
       const motion = motionRef.current.getState();
       camera.position.set(motion.posX, 0, motion.posZ);
       camera.rotation.order = 'YXZ';
@@ -417,7 +433,23 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         // Safe HUD clearance margins (avoid top bar & bottom dock)
         const clampedY = Math.max(92, Math.min(h - 130, rawY));
 
-        if (d <= PICKUP_RADIUS_METERS) {
+        const movement = camera.position.clone().sub(previousPlayerPosition);
+        const movementLengthSq = movement.lengthSq();
+        const closestPoint =
+          movementLengthSq > 0 && movementLengthSq <= 9
+            ? previousPlayerPosition
+                .clone()
+                .addScaledVector(
+                  movement,
+                  THREE.MathUtils.clamp(
+                    pos.clone().sub(previousPlayerPosition).dot(movement) /
+                      movementLengthSq,
+                    0,
+                    1
+                  )
+                )
+            : camera.position;
+        if (closestPoint.distanceTo(pos) <= PICKUP_RADIUS_METERS) {
           redeemItem(id, Math.max(48, Math.min(w - 48, rawX)), clampedY);
           return;
         }
@@ -435,6 +467,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             screenY: clampedY,
             sizePx,
             distanceM: d,
+            zone: item.zone,
           });
         }
       });
@@ -516,14 +549,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
   const handleRecenter = async () => {
     try {
-      const offset = await motionRef.current.recenterCurrentLocation();
-      worldPosRef.current.forEach((pos) => {
-        pos.x -= offset.x;
-        pos.z -= offset.z;
-      });
+      await motionRef.current.recenterCurrentLocation();
       setSimId('');
       setLocationError(null);
-      onLocationRecentered(offset);
     } catch (error) {
       setLocationError(
         error instanceof Error ? error.message : 'Could not get your current location.'
@@ -548,6 +576,34 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     dragRef.current.active = false;
   };
 
+  const handleLeftPanelPointerDown = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    leftPanelDragRef.current = {
+      active: true,
+      x: event.clientX,
+      y: event.clientY,
+      originX: leftPanelOffset.x,
+      originY: leftPanelOffset.y,
+    };
+  };
+
+  const handleLeftPanelPointerMove = (
+    event: React.PointerEvent<HTMLButtonElement>
+  ) => {
+    const drag = leftPanelDragRef.current;
+    if (!drag.active) return;
+    setLeftPanelOffset({
+      x: drag.originX + event.clientX - drag.x,
+      y: drag.originY + event.clientY - drag.y,
+    });
+  };
+
+  const handleLeftPanelPointerUp = () => {
+    leftPanelDragRef.current.active = false;
+  };
+
   const activeCount = collectibles.filter((c) => !c.collected).length;
 
   return (
@@ -559,7 +615,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         muted
         autoPlay
         className={`absolute inset-0 w-full h-full object-cover ${
-          cameraError ? 'hidden' : 'block'
+          cameraError || !showCameraFeed ? 'hidden' : 'block'
         }`}
       />
 
@@ -602,7 +658,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
               <span
                 className={`absolute -bottom-3 rounded-full border ${style.ring} bg-white px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-md whitespace-nowrap`}
               >
-                {style.label} • {sp.distanceM.toFixed(1)}m
+                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.distanceM.toFixed(1)}m
               </span>
             </div>
           );
@@ -631,7 +687,26 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       </div>
 
       {/* GPS controls */}
-      <div className="absolute top-16 left-3 sm:left-4 z-20 flex flex-wrap items-center gap-2">
+      <div
+        className="absolute top-16 left-3 z-20 flex flex-col gap-1 sm:left-4"
+        style={{
+          transform: `translate(${leftPanelOffset.x}px, ${leftPanelOffset.y}px)`,
+        }}
+      >
+        <button
+          type="button"
+          onPointerDown={handleLeftPanelPointerDown}
+          onPointerMove={handleLeftPanelPointerMove}
+          onPointerUp={handleLeftPanelPointerUp}
+          onPointerCancel={handleLeftPanelPointerUp}
+          className="hud-glass flex w-fit touch-none items-center gap-1 rounded-full px-2 py-1 text-[10px] font-semibold text-slate-300"
+          aria-label="Drag location controls"
+          title="Drag to reposition location controls"
+        >
+          <Grip className="h-3 w-3" />
+          Location
+        </button>
+        <div className="flex flex-wrap items-center gap-2">
         <div className="hud-glass rounded-full px-2.5 py-1 flex items-center gap-1.5 text-[11px] text-slate-200">
           <select
             value={simId}
@@ -673,6 +748,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
             {analysis.hasStairs ? 'Stairs Detected' : 'Doorway Detected'}
           </span>
         )}
+        </div>
       </div>
       {locationError && (
         <div

@@ -5,8 +5,10 @@ import { BlindPuzzleModal } from './components/BlindPuzzleModal';
 import { HUDDock } from './components/HUDDock';
 import { HUDTopBar } from './components/HUDTopBar';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { ProgressPanel } from './components/ProgressPanel';
 import { RiddleCubeModal } from './components/RiddleCubeModal';
 import { ScannerModal } from './components/ScannerModal';
+import { GameSettings, SettingsModal } from './components/SettingsModal';
 import {
   PAGE_UNLOCK_COINS,
   PAGE_UNLOCK_EXP,
@@ -23,10 +25,13 @@ import { SpatialSpawner } from './engine/spatialSpawner';
 import {
   AuthSession,
   clearLegacyStorage,
+  deleteAccountAndAllData,
   getSavedSession,
   PLAYER_STORAGE_KEY,
+  SETTINGS_STORAGE_KEY,
   syncAccountState,
 } from './services/accountDb';
+import { setAmbientMusicEnabled } from './engine/ambientMusic';
 import {
   DarjeelingSite,
   PlayerState,
@@ -135,7 +140,7 @@ const StartScreen: React.FC<{
         Darjeeling Himalayan Expedition
       </span>
       <span className="relative mt-3 max-w-2xl text-3xl font-bold tracking-tight sm:text-5xl">
-        Ghoom &amp; Beyond
+        Ghoom &amp; beyond: Darjeeling AR
       </span>
       <span
         className={`relative mt-14 rounded-full border border-white/35 bg-white/10 px-10 py-3 text-lg font-bold tracking-[0.35em] shadow-xl backdrop-blur-md transition-opacity duration-1000 sm:text-xl ${
@@ -154,11 +159,34 @@ const StartScreen: React.FC<{
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(getSavedSession);
   const [player, setPlayer] = useState<PlayerState>(loadPlayerState);
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    try {
+      const saved = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      return saved
+        ? {
+            musicEnabled: false,
+            soundEffectsEnabled: true,
+            showCameraFeed: true,
+            ...(JSON.parse(saved) as Partial<GameSettings>),
+          }
+        : {
+            musicEnabled: false,
+            soundEffectsEnabled: true,
+            showCameraFeed: true,
+          };
+    } catch {
+      return {
+        musicEnabled: false,
+        soundEffectsEnabled: true,
+        showCameraFeed: true,
+      };
+    }
+  });
   const [hasStarted, setHasStarted] = useState(false);
   const [startFading, setStartFading] = useState(false);
   const [collectibles, setCollectibles] = useState<SpawnedCollectible[]>([]);
   const [activeModal, setActiveModal] = useState<
-    'puzzle' | 'scrolls' | 'account' | null
+    'puzzle' | 'scrolls' | 'account' | 'settings' | null
   >(null);
   const [activeRiddleSite, setActiveRiddleSite] =
     useState<DarjeelingSite | null>(null);
@@ -172,6 +200,7 @@ export function App() {
     lng: number | null;
   }>({ lat: null, lng: null });
   const [toast, setToast] = useState<string | null>(null);
+  const [phonePortrait, setPhonePortrait] = useState(false);
 
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
 
@@ -185,6 +214,37 @@ export function App() {
     syncAccountState(session, player, player.playHistory[0]);
   }, [player, session]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Settings remain active for this session if storage is unavailable.
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    const query = window.matchMedia(
+      '(max-width: 767px) and (orientation: portrait)'
+    );
+    const updateOrientation = () => setPhonePortrait(query.matches);
+    updateOrientation();
+    query.addEventListener('change', updateOrientation);
+    return () => query.removeEventListener('change', updateOrientation);
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      void setAmbientMusicEnabled(false);
+    }
+  }, [session]);
+
+  useEffect(
+    () => () => {
+      void setAmbientMusicEnabled(false);
+    },
+    []
+  );
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
@@ -195,7 +255,30 @@ export function App() {
   const handleStart = () => {
     if (startFading) return;
     setStartFading(true);
+    if (settings.musicEnabled) {
+      void setAmbientMusicEnabled(true).catch((error: unknown) => {
+        setSettings((current) => ({ ...current, musicEnabled: false }));
+        showToast(
+          error instanceof Error ? error.message : 'Ambient music could not start.'
+        );
+      });
+    }
     window.setTimeout(() => setHasStarted(true), 500);
+  };
+
+  const handleToggleMusic = async (enabled: boolean) => {
+    await setAmbientMusicEnabled(enabled);
+    setSettings((current) => ({ ...current, musicEnabled: enabled }));
+  };
+
+  const handleDeleteAccount = async () => {
+    await deleteAccountAndAllData(session);
+    setSession(null);
+    setPlayer(createFreshPlayer());
+    setCollectibles([]);
+    setHasStarted(false);
+    setStartFading(false);
+    setActiveModal(null);
   };
 
   const activePuzzle = player.puzzles[player.activePuzzleId] ?? {
@@ -659,10 +742,6 @@ export function App() {
     });
   };
 
-  if (!hasStarted) {
-    return <StartScreen fading={startFading} onStart={handleStart} />;
-  }
-
   if (!session) {
     return (
       <AuthGateModal
@@ -674,6 +753,10 @@ export function App() {
         }}
       />
     );
+  }
+
+  if (!hasStarted) {
+    return <StartScreen fading={startFading} onStart={handleStart} />;
   }
 
   const completedPuzzlesCount = Object.values(player.puzzles).filter(
@@ -695,21 +778,10 @@ export function App() {
         collectibles={collectibles}
         onCollect={handleCollect}
         onRequestRespawn={spawnMore}
-        onLocationRecentered={(offset) => {
-          setCollectibles((prev) =>
-            prev.map((item) => ({
-              ...item,
-              position: {
-                ...item.position,
-                x: item.position.x - offset.x,
-                z: item.position.z - offset.z,
-              },
-            }))
-          );
-          setScannerTarget(null);
-        }}
         onOpenScanner={(target) => setScannerTarget(target)}
         onGpsCoordsChange={setGpsCoords}
+        showCameraFeed={settings.showCameraFeed}
+        soundEffectsEnabled={settings.soundEffectsEnabled}
         boostActive={
           player.boostUntil !== null && player.boostUntil > Date.now()
         }
@@ -718,6 +790,15 @@ export function App() {
       <HUDTopBar
         player={player}
         onOpenAccountHub={() => setActiveModal('account')}
+        onOpenSettings={() => setActiveModal('settings')}
+      />
+
+      <ProgressPanel
+        player={player}
+        completedPuzzles={completedPuzzlesCount}
+        totalPuzzles={VINTAGE_PUZZLES.length}
+        unlockedPages={unlockedPagesCount}
+        totalPages={SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT}
       />
 
       <HUDDock
@@ -770,13 +851,27 @@ export function App() {
           onLoggedOut={() => {
             setSession(null);
             setActiveModal(null);
+            setHasStarted(false);
+            setStartFading(false);
           }}
           onAccountDeleted={() => {
             setSession(null);
             setPlayer(createFreshPlayer());
             setCollectibles([]);
             setActiveModal(null);
+            setHasStarted(false);
+            setStartFading(false);
           }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {activeModal === 'settings' && (
+        <SettingsModal
+          settings={settings}
+          onChange={setSettings}
+          onToggleMusic={handleToggleMusic}
+          onDeleteAccount={handleDeleteAccount}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -806,6 +901,34 @@ export function App() {
           onSolve={handleSolveRiddle}
           onClose={handleCloseRiddle}
         />
+      )}
+
+      {phonePortrait && (
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/95 px-6 text-center text-white">
+          <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-white/20 bg-white/10">
+            <span className="text-4xl" aria-hidden="true">↻</span>
+          </div>
+          <h2 className="text-2xl font-bold">Rotate to Landscape</h2>
+          <p className="mt-2 max-w-xs text-sm text-slate-300">
+            Ghoom &amp; beyond: Darjeeling AR is designed for a wide, immersive view.
+          </p>
+          <div className="mt-6 flex gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveModal('account')}
+              className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"
+            >
+              Account
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal('settings')}
+              className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"
+            >
+              Settings
+            </button>
+          </div>
+        </div>
       )}
     </main>
   );

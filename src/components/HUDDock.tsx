@@ -24,41 +24,49 @@ export const HUDDock: React.FC<HUDDockProps> = ({
   onOpenScrolls,
 }) => (
   <nav
-    aria-label="Game tabs"
-    className="absolute bottom-3 left-1/2 z-30 flex w-[min(100%-1rem,360px)] -translate-x-1/2 items-stretch gap-1 rounded-2xl border border-stone-200 bg-[#FAF7F2]/95 p-1 shadow-2xl backdrop-blur-md sm:bottom-4 sm:w-auto sm:gap-2 sm:p-1.5"
+    aria-label="Missions"
+    className="absolute bottom-3 left-1/2 z-30 flex w-[min(100%-1rem,480px)] -translate-x-1/2 flex-col rounded-2xl border border-stone-200 bg-[#FAF7F2]/95 p-1 shadow-2xl backdrop-blur-md sm:bottom-4 sm:p-1.5"
   >
-    <button
-      type="button"
-      onClick={onOpenTeaMood}
-      className={dockButtonClass}
-    >
-      <Coffee className="h-5 w-5 text-emerald-700" />
-      <span className="text-[11px] font-bold sm:text-sm">Tea</span>
-      <span className="text-[9px] text-slate-500 sm:text-[10px]">
-        Weather match
-      </span>
-    </button>
-    <button
-      type="button"
-      onClick={onOpenPuzzle}
-      className={dockButtonClass}
-    >
-      <Puzzle className="h-5 w-5 text-violet-700" />
-      <span className="text-[11px] font-bold sm:text-sm">Puzzle</span>
-      <span className="text-[9px] text-slate-500 sm:text-[10px]">
-        {completedPuzzlesCount}/{totalPuzzles} restored
-      </span>
-    </button>
-    <button
-      type="button"
-      onClick={onOpenScrolls}
-      className={dockButtonClass}
-    >
-      <BookOpen className="h-5 w-5 text-amber-800" />
-      <span className="text-[11px] font-bold sm:text-sm">Scroll</span>
-      <span className="text-[9px] text-slate-500 sm:text-[10px]">
-        {unlockedPagesCount}/{totalPages} pages
-      </span>
-    </button>
+    <h2 className="px-2 pt-1 text-center text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">
+      Missions
+    </h2>
+    <div role="tablist" aria-label="Mission sub-tabs" className="flex items-stretch gap-1 sm:gap-2">
+      <button
+        type="button"
+        role="tab"
+        onClick={onOpenTeaMood}
+        className={dockButtonClass}
+      >
+        <Coffee className="h-5 w-5 text-emerald-700" />
+        <span className="text-[11px] font-bold sm:text-sm">Tea</span>
+        <span className="text-[9px] text-slate-500 sm:text-[10px]">
+          Weather match
+        </span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        onClick={onOpenPuzzle}
+        className={dockButtonClass}
+      >
+        <Puzzle className="h-5 w-5 text-violet-700" />
+        <span className="text-[11px] font-bold sm:text-sm">Puzzle</span>
+        <span className="text-[9px] text-slate-500 sm:text-[10px]">
+          {completedPuzzlesCount}/{totalPuzzles} restored
+        </span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        onClick={onOpenScrolls}
+        className={dockButtonClass}
+      >
+        <BookOpen className="h-5 w-5 text-amber-800" />
+        <span className="text-[11px] font-bold sm:text-sm">Scroll</span>
+        <span className="text-[9px] text-slate-500 sm:text-[10px]">
+          {unlockedPagesCount}/{totalPages} pages
+        </span>
+      </button>
+    </div>
   </nav>
 );

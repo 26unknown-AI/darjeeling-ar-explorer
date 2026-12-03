@@ -198,6 +198,9 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
               </button>
             )}
             <div className="min-w-0">
+              <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-amber-800">
+                Missions · Scroll
+              </p>
               <h2 className="truncate text-base font-bold text-slate-800 sm:text-lg">
                 {selectedSite
                   ? selectedSite.name

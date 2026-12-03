@@ -44,6 +44,7 @@ export class SceneAnalyzer {
         groundRatio: 0.35,
         hasStairs: false,
         hasDoorway: false,
+        placementZone: 'road',
         hasFloorPlane: true,
         doorSide: null,
         isIndoor: false,
@@ -126,6 +127,7 @@ export class SceneAnalyzer {
     const groundRatio = groundPixels / Math.max(1, totalPixels - bottomThirdStart);
     const hasFloorPlane = groundRatio > 0.05;
     const isIndoor = skyRatio < 0.18 && meanLuminance < 145;
+    const placementZone = hasStairs ? 'stair' : isIndoor ? 'table' : 'road';
 
     let isObstructed = false;
     let obstructionReason: string | null = null;
@@ -149,6 +151,7 @@ export class SceneAnalyzer {
       groundRatio,
       hasStairs,
       hasDoorway,
+      placementZone,
       hasFloorPlane,
       doorSide,
       isIndoor,

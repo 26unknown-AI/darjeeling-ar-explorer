@@ -16,9 +16,10 @@ interface LocalAccountRecord {
   playerState: PlayerState;
 }
 
-const ACCOUNTS_KEY = 'darjeeling_ar_v2_accounts';
-const SESSION_KEY = 'darjeeling_ar_v2_session';
-export const PLAYER_STORAGE_KEY = 'darjeeling_ar_v2_player';
+const ACCOUNTS_KEY = 'darjeeling_ar_v3_accounts';
+const SESSION_KEY = 'darjeeling_ar_v3_session';
+export const PLAYER_STORAGE_KEY = 'darjeeling_ar_v3_player';
+export const SETTINGS_STORAGE_KEY = 'darjeeling_ar_v3_settings';
 
 const LEGACY_KEYS = [
   'darjeeling_ar_player_v1',

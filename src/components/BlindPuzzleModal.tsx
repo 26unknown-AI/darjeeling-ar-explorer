@@ -107,6 +107,9 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
       <div className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-stone-200 bg-[#FAF7F2] p-4 text-slate-800 shadow-2xl sm:p-5">
         <div className="flex items-center justify-between mb-3">
           <div>
+            <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-violet-800">
+              Missions · Puzzle
+            </p>
             <h2 className="text-lg font-bold text-slate-800">
               Vintage Darjeeling Blind Puzzles
             </h2>
