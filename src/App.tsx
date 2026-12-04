@@ -32,6 +32,7 @@ import {
   syncAccountState,
 } from './services/accountDb';
 import { setAmbientMusicEnabled } from './engine/ambientMusic';
+import { preloadSoundEffects } from './engine/sfxAudio';
 import {
   DarjeelingSite,
   PlayerState,
@@ -172,7 +173,7 @@ const StartScreen: React.FC<{
       type="button"
       onClick={onStart}
       aria-label="Start Ghoom and Beyond Darjeeling AR"
-      className={`fixed inset-0 z-[100] flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-slate-950/80 via-teal-950/75 to-slate-950/85 px-6 text-center text-white backdrop-blur-sm transition-opacity duration-500 ${
+      className={`absolute inset-0 z-[100] flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-slate-950/80 via-teal-950/75 to-slate-950/85 px-6 text-center text-white backdrop-blur-sm transition-opacity duration-500 ${
         fading ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
@@ -242,10 +243,9 @@ export function App() {
     lng: number | null;
   }>({ lat: null, lng: null });
   const [toast, setToast] = useState<string | null>(null);
-  const [wideViewport, setWideViewport] = useState(() =>
-    window.matchMedia('(min-aspect-ratio: 1/1)').matches
-  );
-
+  const [expandedPanel, setExpandedPanel] = useState<
+    'missions' | 'progress' | null
+  >(null);
   const spawnerRef = useRef<SpatialSpawner>(new SpatialSpawner());
 
   useEffect(() => {
@@ -267,14 +267,6 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
-    const query = window.matchMedia('(min-aspect-ratio: 1/1)');
-    const updateOrientation = () => setWideViewport(query.matches);
-    updateOrientation();
-    query.addEventListener('change', updateOrientation);
-    return () => query.removeEventListener('change', updateOrientation);
-  }, []);
-
-  useEffect(() => {
     if (!session) {
       void setAmbientMusicEnabled(false);
     }
@@ -293,6 +285,30 @@ export function App() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 2800);
   }, []);
+
+  useEffect(() => {
+    if (!settings.soundEffectsEnabled) return;
+    let active = true;
+    preloadSoundEffects().catch((error: unknown) => {
+      if (!active) return;
+      showToast(
+        error instanceof Error ? error.message : 'Sound effects could not be loaded.'
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings.soundEffectsEnabled, showToast]);
+
+  useEffect(() => {
+    const handleSoundEffectError = (event: Event) => {
+      const { detail } = event as CustomEvent<string>;
+      showToast(detail);
+    };
+    window.addEventListener('darjeeling-sfx-error', handleSoundEffectError);
+    return () =>
+      window.removeEventListener('darjeeling-sfx-error', handleSoundEffectError);
+  }, [showToast]);
 
   const handleStart = () => {
     if (startFading) return;
@@ -823,28 +839,39 @@ export function App() {
 
   if (!session) {
     return (
-      <AuthGateModal
-        initialPlayer={createFreshPlayer()}
-        onAuthenticated={(newSession, loadedState) => {
-          setSession(newSession);
-          const authenticatedPlayer =
-            loadedState ?? createFreshPlayer(newSession.name);
-          setPlayer({
-            ...authenticatedPlayer,
-            redeemedCollectibleIds: Array.isArray(
-              authenticatedPlayer.redeemedCollectibleIds
-            )
-              ? authenticatedPlayer.redeemedCollectibleIds
-              : [],
-          });
-          setCollectibles([]);
-        }}
-      />
+      <main className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-slate-950">
+        <div className="portrait-shell" data-portrait-shell>
+          <AuthGateModal
+            initialPlayer={createFreshPlayer()}
+            soundEffectsEnabled={settings.soundEffectsEnabled}
+            onAuthenticated={(newSession, loadedState) => {
+              setSession(newSession);
+              const authenticatedPlayer =
+                loadedState ?? createFreshPlayer(newSession.name);
+              setPlayer({
+                ...authenticatedPlayer,
+                redeemedCollectibleIds: Array.isArray(
+                  authenticatedPlayer.redeemedCollectibleIds
+                )
+                  ? authenticatedPlayer.redeemedCollectibleIds
+                  : [],
+              });
+              setCollectibles([]);
+            }}
+          />
+        </div>
+      </main>
     );
   }
 
   if (!hasStarted) {
-    return <StartScreen fading={startFading} onStart={handleStart} />;
+    return (
+      <main className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-slate-950">
+        <div className="portrait-shell" data-portrait-shell>
+          <StartScreen fading={startFading} onStart={handleStart} />
+        </div>
+      </main>
+    );
   }
 
   const completedPuzzlesCount = VINTAGE_PUZZLES.filter(
@@ -872,13 +899,8 @@ export function App() {
   );
 
   return (
-    <main className="relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-950">
-      <div
-        className="relative h-full w-full overflow-hidden bg-slate-950"
-        style={{
-          width: wideViewport ? 'min(100vw, 56.25vh)' : '100vw',
-        }}
-      >
+    <main className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-slate-950">
+      <div className="portrait-shell" data-portrait-shell>
       <ARViewport
         collectibles={collectibles}
         onCollect={handleCollect}
@@ -905,6 +927,12 @@ export function App() {
         collectedJigsawPieces={collectedJigsawPiecesCount}
         unlockedPages={unlockedPagesCount}
         totalPages={SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT}
+        expanded={expandedPanel === 'progress'}
+        onToggle={() =>
+          setExpandedPanel((current) =>
+            current === 'progress' ? null : 'progress'
+          )
+        }
       />
 
       <HUDDock
@@ -912,6 +940,13 @@ export function App() {
         totalPuzzles={VINTAGE_PUZZLES.length}
         unlockedPagesCount={unlockedPagesCount}
         totalPages={SCROLL_JOURNAL_SITES.length * SCROLL_JOURNAL_PAGE_COUNT}
+        expanded={expandedPanel === 'missions'}
+        soundEffectsEnabled={settings.soundEffectsEnabled}
+        onToggle={() =>
+          setExpandedPanel((current) =>
+            current === 'missions' ? null : 'missions'
+          )
+        }
         onOpenTeaMood={() => setTeaMoodCoords(gpsCoords)}
         onOpenPuzzle={() => setActiveModal('puzzle')}
         onOpenScrolls={() => setActiveModal('scrolls')}
@@ -1009,35 +1044,6 @@ export function App() {
         />
       )}
       </div>
-
-      {wideViewport && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/90 px-6 text-center text-white backdrop-blur-md">
-          <div className="mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-white/20 bg-white/10">
-            <span className="text-4xl" aria-hidden="true">↻</span>
-          </div>
-          <h2 className="text-2xl font-bold">Switch to Portrait</h2>
-          <p className="mt-2 max-w-xs text-sm text-slate-300">
-            The Darjeeling AR stage uses three vertical collectible columns.
-            Rotate your device or narrow the browser to continue.
-          </p>
-          <div className="mt-6 flex gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveModal('account')}
-              className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"
-            >
-              Account
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveModal('settings')}
-              className="rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold"
-            >
-              Settings
-            </button>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

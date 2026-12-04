@@ -148,6 +148,7 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   );
   const dragRef = useRef<ActivePuzzleDrag | null>(null);
   const suppressClickRef = useRef(false);
+  const modalRef = useRef<HTMLDivElement | null>(null);
 
   const puzzleMeta =
     VINTAGE_PUZZLES.find((vp) => vp.id === activePuzzleId) ??
@@ -310,8 +311,11 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
-      <div className="max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-stone-200 bg-[#FAF7F2] p-4 text-slate-800 shadow-2xl sm:p-5">
+    <div
+      ref={modalRef}
+      className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4"
+    >
+      <div className="max-h-[calc(100%_-_1rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-stone-200 bg-[#FAF7F2] p-4 text-slate-800 shadow-2xl sm:p-5">
         <div className="flex items-center justify-between mb-3">
           <div>
             <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-violet-800">
@@ -557,10 +561,16 @@ export const BlindPuzzleModal: React.FC<BlindPuzzleModalProps> = ({
       {dragPreview?.moved && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-[60] h-[4.5rem] w-24 overflow-hidden rounded-lg border-2 border-violet-400 bg-white shadow-2xl"
+          className="pointer-events-none absolute z-[60] h-[4.5rem] w-24 overflow-hidden rounded-lg border-2 border-violet-400 bg-white shadow-2xl"
           style={{
-            left: dragPreview.x - 48,
-            top: dragPreview.y - 36,
+            left:
+              dragPreview.x -
+              (modalRef.current?.getBoundingClientRect().left ?? 0) -
+              48,
+            top:
+              dragPreview.y -
+              (modalRef.current?.getBoundingClientRect().top ?? 0) -
+              36,
             ...getPuzzlePieceStyle(puzzleImageUrl, dragPreview.pieceIndex),
           }}
         >

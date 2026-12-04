@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,6 +17,8 @@ interface ProgressPanelProps {
   collectedJigsawPieces: number;
   unlockedPages: number;
   totalPages: number;
+  expanded: boolean;
+  onToggle: () => void;
 }
 
 export const ProgressPanel: React.FC<ProgressPanelProps> = ({
@@ -26,51 +28,72 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
   collectedJigsawPieces,
   unlockedPages,
   totalPages,
+  expanded,
+  onToggle,
 }) => {
-  const [expanded, setExpanded] = useState(true);
   const { panelRef, dragStyle, dragHandleProps } =
-    useDraggablePanel<HTMLElement>('right');
+    useDraggablePanel<HTMLElement>('right', expanded);
 
   return (
     <aside
       ref={panelRef}
       aria-label="Your Progress"
-      className={`absolute right-3 top-1/2 z-30 max-h-[78vh] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl transition-[width] duration-300 ${
-        expanded ? 'w-52' : 'w-14'
+      data-panel-region="right"
+      className={`absolute right-3 top-1/2 z-30 max-h-[78dvh] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/75 text-white shadow-2xl backdrop-blur-xl ${
+        expanded ? 'w-[calc(100%_-_6.5rem)]' : 'w-16'
       }`}
       style={dragStyle}
     >
       <header className="flex items-center justify-between gap-1 border-b border-white/10 p-2">
-        <button
-          type="button"
-          {...dragHandleProps}
-          className="flex min-w-0 flex-1 touch-none cursor-grab items-center gap-2 rounded-xl px-1 py-1 text-left active:cursor-grabbing"
-          aria-label="Drag Your Progress panel"
-          title="Drag to reposition your progress"
-        >
-          <Grip className="h-4 w-4 shrink-0 text-slate-400" />
-          {expanded && (
-            <span className="truncate text-xs font-bold uppercase tracking-wider">
-              Your Progress
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          aria-label={expanded ? 'Collapse Your Progress panel' : 'Expand Your Progress panel'}
-          className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10"
-        >
-          {expanded ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <ChevronLeft className="h-4 w-4" />
-          )}
-        </button>
+        {expanded ? (
+          <>
+            <button
+              type="button"
+              {...dragHandleProps}
+              className="flex min-w-0 flex-1 touch-none cursor-grab items-center gap-2 rounded-xl px-1 py-1 text-left active:cursor-grabbing"
+              aria-label="Drag Your Progress panel"
+              title="Drag to reposition your progress"
+            >
+              <Grip className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className="truncate text-xs font-bold uppercase tracking-wider">
+                Your Progress
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded="true"
+              aria-label="Collapse Your Progress panel"
+              className="rounded-lg p-1.5 text-slate-300 transition hover:bg-white/10"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              {...dragHandleProps}
+              aria-label="Drag Your Progress panel"
+              title="Drag to reposition Your Progress"
+              className="flex h-5 w-5 touch-none items-center justify-center rounded-md text-slate-400"
+            >
+              <Grip className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded="false"
+              aria-label="Expand Your Progress panel"
+              className="flex h-5 w-5 items-center justify-center rounded-md text-slate-300 hover:bg-white/10"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+          </>
+        )}
       </header>
       {expanded && (
-        <div className="max-h-[calc(78vh-3.5rem)] space-y-3 overflow-y-auto p-3 text-xs">
+        <div className="max-h-[calc(78dvh_-_3.5rem)] space-y-3 overflow-y-auto p-3 text-xs">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-amber-100">
               <img src="/assets/raw/coin.png" alt="" className="h-5 w-5" />

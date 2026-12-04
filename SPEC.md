@@ -14,9 +14,9 @@ riddles, restore archival puzzles, and unlock journal pages.
 
 ### Decisions that supersede older specifications
 
-- Gameplay and the hub use a portrait stage on phones and desktops. Wide
-  viewports retain a centered portrait frame and show a Switch to Portrait
-  prompt rather than stretching or reflowing the gameplay.
+- Gameplay and the hub use a centered portrait stage on phones, laptops, and
+  desktops. Wide viewports frame the stage against a dark background; the game
+  remains directly playable without an orientation-blocking prompt.
 - Authentication is the first step for users without an active session. The
   translucent tap-to-start title screen follows authentication and precedes
   the hub.
@@ -74,6 +74,9 @@ riddles, restore archival puzzles, and unlock journal pages.
   their title-bar handles. Use pointer capture, bounded `translate3d` movement,
   and direct transform updates so dragging does not trigger a render per
   pointer event or compete with the camera gesture.
+- In the narrow portrait shell, opening one side panel tucks the other and
+  keeps a clear gap between them. Drag bounds follow the shell and the other
+  panel so neither panel can overlap or leave the play frame.
 - Panel dragging must not initiate camera look or player movement.
 - The right panel is dedicated to **Your Progress**: Coins, EXP, places scanned
   or explored, puzzle completion, and journal-page progress.
@@ -86,19 +89,21 @@ riddles, restore archival puzzles, and unlock journal pages.
 ### Account and Settings
 
 - Settings includes **Music On/Off**, sound effects, and standard gameplay
-  preferences such as camera-feed visibility.
+  preferences such as camera-feed visibility. The Sound Effects toggle governs
+  all game sounds.
 - Include a confirmed **Delete Account** action in Settings; account
   management may also be available from Account.
-- Keep settings usable through the wide-viewport overlay's quick
-  Account and Settings access.
+- Keep Account and Settings usable inside the portrait stage at every viewport
+  size.
 
 ### Portrait-only layout
 
-- Keep the AR stage portrait-shaped at every viewport size. On a wide or
-  landscape viewport, center the portrait stage and show a clean
-  **Switch to Portrait** prompt with Account and Settings shortcuts.
-- Never stretch or rearrange the stage into landscape. Resume unobstructed
-  gameplay when the viewport returns to portrait.
+- Keep the AR stage portrait-shaped at every viewport size, including a
+  centered frame up to 430px wide on laptops and desktops.
+- Never stretch or rearrange the stage into landscape, and do not block
+  gameplay with an orientation prompt on wide viewports.
+- Keep camera-fallback status compact and dismissible, and place scan/movement
+  actions together above the shell's bottom safe area.
 
 ## 4. AR movement, placement, and claiming
 
@@ -178,11 +183,29 @@ materials and a subtle glow or shadow rather than an opaque white tile.
   download.
 - The game remains playable when the folder contains no tracks.
 
+### Sound effects
+
+- Discover `.wav` files in `public/assets/sfx/`; keep the folder present with a
+  `.gitkeep` when no sounds have been supplied. Missing event files are a safe
+  no-op and must not block gameplay.
+- `account-creation.wav` (also accept `account-created.wav`,
+  `create-account.wav`, `new-account.wav`, `signup.wav`, or `register.wav`)
+  plays only after successful new-account creation, never on login.
+- `tab-click.wav` (also accept `mission-tab-click.wav`,
+  `missions-tab-click.wav`, or `click-tab.wav`) plays only when Tea, Puzzle, or
+  Scroll is selected in Missions. Do not play these WAV effects for generic
+  buttons or taps elsewhere.
+- The Settings **Sound Effects** toggle governs these WAV effects and the
+  existing collectible chime.
+
 ## 6. Missions and Darjeeling content
 
 The Missions section exposes these sub-tabs:
 
 - **Tea:** Weather-aware Darjeeling tea guide and recommendation.
+- Keep the weather summary and personalized tea recommendation stacked within
+  the narrow portrait shell, including when a wide desktop viewport surrounds
+  the 430px game frame.
 - **Puzzle:** Nine vintage 3×3 archival jigsaws. Claiming a `puzzle.png`
   collectible grants one still-uncollected piece from an incomplete puzzle.
   Collected pieces are saved in the player's inventory; Missions → Puzzle
@@ -257,8 +280,9 @@ and station coordinates and their individual proximity radii.
 - A new visitor must create an account or log in before entering the hub.
 - The authenticated player sees the exact game name on a translucent,
   tap-to-start title screen before the hub.
-- The portrait stage remains portrait-shaped across mobile and desktop. Wide
-  viewports show a Switch to Portrait prompt and Account / Settings shortcuts.
+- The portrait stage remains portrait-shaped across mobile, laptop, and
+  desktop. Wide viewports show the stage centered against a dark background,
+  with no orientation-blocking prompt.
 - The portrait hub has a left navigation rail, a draggable/collapsible
   `Your Progress` panel on the right, Account top-left, and Coins, diamond EXP,
   and Settings top-right. No bottom button bar is present.
@@ -274,6 +298,8 @@ and station coordinates and their individual proximity radii.
   `.jpg`, `.png`, and `.webp` support; matching tea, journal, and puzzle assets
   appear in their respective experiences.
 - Settings supports Music On/Off and confirmed account deletion.
+- Sound Effects controls playback; account-creation and mission-tab WAV sounds
+  play only for their specified events, and missing WAVs do not disrupt play.
 - All six collectible references resolve to the PNG assets listed above, with
   no harsh white image squares.
 - The AR playfield shows Columns 0, 1, and 2, with no more than four active

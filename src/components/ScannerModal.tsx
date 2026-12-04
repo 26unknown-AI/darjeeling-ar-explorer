@@ -18,8 +18,8 @@ export const ScannerModal: React.FC<ScannerModalProps> = ({
   const isSukna = target.kind === 'station' && target.data.id === 'sukna-station';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="hud-glass rounded-3xl max-w-lg w-full overflow-hidden text-slate-100 shadow-2xl max-h-[90vh] flex flex-col">
+    <div className="absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center overflow-y-auto p-4">
+      <div className="hud-glass rounded-3xl max-w-lg w-full overflow-hidden text-slate-100 shadow-2xl max-h-[calc(100%_-_2rem)] flex flex-col">
         <div className="relative h-36 bg-slate-900 shrink-0">
           <img
             src={target.data.fallbackVisual}

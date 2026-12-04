@@ -26,8 +26,8 @@ export const RiddleCubeModal: React.FC<RiddleCubeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="hud-glass rounded-3xl max-w-md w-full overflow-hidden text-slate-100 shadow-2xl">
+    <div className="absolute inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center overflow-y-auto p-4">
+      <div className="hud-glass rounded-3xl max-h-[calc(100%_-_2rem)] max-w-md w-full overflow-y-auto text-slate-100 shadow-2xl">
         <div className="relative h-40 w-full bg-slate-900">
           <img
             src={site.fallbackVisual}

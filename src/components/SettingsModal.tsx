@@ -86,14 +86,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-2 backdrop-blur-md sm:items-center sm:p-4">
+    <div className="absolute inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/70 p-2 backdrop-blur-md sm:items-center sm:p-4">
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
         ref={panelRef}
         style={dragStyle}
-        className="my-auto max-h-[calc(100dvh-1rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-white/15 bg-slate-950/90 p-4 text-white shadow-2xl backdrop-blur-xl sm:p-5"
+        className="my-auto max-h-[calc(100%_-_1rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-white/15 bg-slate-950/90 p-4 text-white shadow-2xl backdrop-blur-xl sm:p-5"
       >
         <header className="mb-3 flex items-center justify-between sm:mb-4">
           <div className="flex items-center gap-2">
@@ -155,7 +155,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3">
             <div className="min-w-0 pr-2">
               <p className="text-sm font-semibold">Sound Effects</p>
-              <p className="text-xs text-slate-400">Play collectible sounds</p>
+              <p className="text-xs text-slate-400">
+                Account, mission tabs, and collectible sounds
+              </p>
             </div>
             <button
               type="button"

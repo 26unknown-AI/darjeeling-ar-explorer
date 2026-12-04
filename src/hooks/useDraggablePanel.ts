@@ -1,7 +1,14 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import React from 'react';
 
 type DragRegion = 'left' | 'right' | 'any';
+
+interface PanelBounds {
+  minLeft: number;
+  maxLeft: number;
+  minTop: number;
+  maxTop: number;
+}
 
 interface ActiveDrag {
   pointerId: number;
@@ -16,8 +23,43 @@ interface ActiveDrag {
   animationFrame: number;
 }
 
+function getPanelBounds(panel: HTMLElement, region: DragRegion): PanelBounds {
+  const shell = panel.closest<HTMLElement>('[data-portrait-shell]');
+  const shellRect = shell?.getBoundingClientRect();
+  const bounds = shellRect ?? {
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+  };
+  const panelRect = panel.getBoundingClientRect();
+  let minLeft = bounds.left + 8;
+  let maxLeft = Math.max(minLeft, bounds.right - panelRect.width - 8);
+
+  if (shell && region !== 'any') {
+    const siblingRegion = region === 'left' ? 'right' : 'left';
+    const sibling = shell.querySelector<HTMLElement>(
+      `[data-panel-region="${siblingRegion}"]`
+    );
+    const siblingRect = sibling?.getBoundingClientRect();
+    if (siblingRect && region === 'left') {
+      maxLeft = Math.min(maxLeft, siblingRect.left - panelRect.width - 8);
+    } else if (siblingRect && region === 'right') {
+      minLeft = Math.max(minLeft, siblingRect.right + 8);
+    }
+  }
+
+  return {
+    minLeft,
+    maxLeft: Math.max(minLeft, maxLeft),
+    minTop: bounds.top + 8,
+    maxTop: Math.max(bounds.top + 8, bounds.bottom - panelRect.height - 8),
+  };
+}
+
 export function useDraggablePanel<T extends HTMLElement>(
-  region: DragRegion = 'any'
+  region: DragRegion = 'any',
+  layoutKey?: boolean
 ) {
   const panelRef = useRef<T | null>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
@@ -30,6 +72,26 @@ export function useDraggablePanel<T extends HTMLElement>(
     panel.style.setProperty('--drag-x', `${x}px`);
     panel.style.setProperty('--drag-y', `${y}px`);
   }, []);
+
+  const clampToBounds = useCallback(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+
+    const rect = panel.getBoundingClientRect();
+    const bounds = getPanelBounds(panel, region);
+    const left = Math.max(bounds.minLeft, Math.min(bounds.maxLeft, rect.left));
+    const top = Math.max(bounds.minTop, Math.min(bounds.maxTop, rect.top));
+    applyOffset(
+      offsetRef.current.x + left - rect.left,
+      offsetRef.current.y + top - rect.top
+    );
+  }, [applyOffset, region]);
+
+  useLayoutEffect(() => {
+    clampToBounds();
+    window.addEventListener('resize', clampToBounds);
+    return () => window.removeEventListener('resize', clampToBounds);
+  }, [clampToBounds, layoutKey]);
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLElement>) => {
@@ -60,22 +122,14 @@ export function useDraggablePanel<T extends HTMLElement>(
       const panel = panelRef.current;
       if (!drag || drag.pointerId !== event.pointerId || !panel) return;
 
-      const rect = panel.getBoundingClientRect();
-      const minLeft = region === 'right'
-        ? Math.min(window.innerWidth / 2 + 8, window.innerWidth - rect.width - 8)
-        : 8;
-      const maxLeft = region === 'left'
-        ? Math.max(8, window.innerWidth / 2 - rect.width - 8)
-        : Math.max(minLeft, window.innerWidth - rect.width - 8);
-      const minTop = 8;
-      const maxTop = Math.max(minTop, window.innerHeight - rect.height - 8);
+      const bounds = getPanelBounds(panel, region);
       const left = Math.max(
-        minLeft,
-        Math.min(maxLeft, drag.left + event.clientX - drag.startX)
+        bounds.minLeft,
+        Math.min(bounds.maxLeft, drag.left + event.clientX - drag.startX)
       );
       const top = Math.max(
-        minTop,
-        Math.min(maxTop, drag.top + event.clientY - drag.startY)
+        bounds.minTop,
+        Math.min(bounds.maxTop, drag.top + event.clientY - drag.startY)
       );
 
       drag.nextX = drag.originX + left - drag.left;

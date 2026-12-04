@@ -6,15 +6,18 @@ import {
   loginAccount,
   signUpAccount,
 } from '../services/accountDb';
+import { playSoundEffect } from '../engine/sfxAudio';
 import { PlayerState } from '../types/game';
 
 interface AuthGateModalProps {
   initialPlayer: PlayerState;
+  soundEffectsEnabled: boolean;
   onAuthenticated: (session: AuthSession, loadedState?: PlayerState) => void;
 }
 
 export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   initialPlayer,
+  soundEffectsEnabled,
   onAuthenticated,
 }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('signup');
@@ -49,6 +52,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
         if (res.error) {
           setError(res.error);
         } else {
+          void playSoundEffect('account-creation', soundEffectsEnabled);
           onAuthenticated(res.session);
         }
       } else {
@@ -65,7 +69,7 @@ export const AuthGateModal: React.FC<AuthGateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm">
+    <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/45 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md rounded-3xl border border-stone-200 bg-[#FAF7F2] p-6 text-slate-800 shadow-2xl">
         <div className="flex flex-col items-center text-center mb-5">
           <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-stone-300 bg-white text-emerald-800">

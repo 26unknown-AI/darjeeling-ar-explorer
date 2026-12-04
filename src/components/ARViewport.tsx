@@ -5,6 +5,7 @@ import {
   CameraOff,
   Footprints,
   Radar,
+  X,
 } from 'lucide-react';
 import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
 import { MotionController } from '../engine/motionController';
@@ -256,6 +257,9 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     y: 0,
   });
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [dismissedCameraError, setDismissedCameraError] = useState<
+    string | null
+  >(null);
   const [analysis, setAnalysis] = useState<SceneAnalysis | null>(null);
   const [sprites, setSprites] = useState<ProjectedSprite[]>([]);
   const [bursts, setBursts] = useState<RadialBurst[]>([]);
@@ -377,6 +381,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
           setCameraError(null);
+          setDismissedCameraError(null);
           void analyzerRef.current.initObjectDetector();
         }
       } catch {
@@ -940,7 +945,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
                 columnIndex < 2 ? 'border-r' : ''
               }`}
             >
-              <span className="absolute left-1/2 top-24 -translate-x-1/2 rounded-full border border-white/10 bg-slate-950/25 px-2 py-1 text-[9px] font-semibold tracking-widest text-white/45">
+              <span className="absolute left-1/2 top-24 flex -translate-x-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/25 px-2 py-1 text-[8px] font-semibold tracking-[0.16em] text-white/45">
                 COLUMN {columnIndex}
               </span>
             </div>
@@ -1028,49 +1033,62 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       )}
 
       {/* Camera Fallback Notice */}
-      {cameraError && (
-        <div className="absolute left-1/2 top-[10.5rem] z-40 flex w-[90%] max-w-md -translate-x-1/2 items-center gap-2 rounded-xl px-3.5 py-2 text-xs text-slate-200 hud-glass">
-          <CameraOff className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            {cameraError} Move with WASD, arrow keys, or Step Forward to collect.
+      {cameraError && dismissedCameraError !== cameraError && (
+        <div
+          title={cameraError}
+          className="absolute left-1/2 top-14 z-40 flex max-w-[calc(100%_-_1rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] text-slate-200 hud-glass"
+        >
+          <CameraOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span className="max-w-[13rem] truncate">
+            Camera unavailable · using scenic fallback
           </span>
+          <button
+            type="button"
+            aria-label="Dismiss camera status"
+            onClick={() => setDismissedCameraError(cameraError)}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
       )}
 
-      {/* Bottom-Left: GPS-Gated Landmark / Station Scanner */}
-      <div className="absolute bottom-5 left-2 right-2 z-40 flex justify-center">
+      {/* GPS scan and movement actions share a safe-area-aware bottom row. */}
+      <div
+        className="absolute inset-x-2 z-40 flex items-center justify-between gap-1.5 px-1"
+        style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
+      >
         {nearbyTarget ? (
           <button
             type="button"
             onClick={() => onOpenScanner(nearbyTarget)}
-            className="hud-glass px-3.5 py-2.5 rounded-2xl flex items-center gap-2 text-xs font-semibold text-emerald-300 border border-emerald-400/50 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
+            className="hud-glass flex min-h-10 min-w-0 items-center gap-1.5 rounded-2xl border border-emerald-400/50 px-2.5 text-[11px] font-semibold text-emerald-300 shadow-xl transition hover:bg-slate-800/80 active:scale-95"
           >
-            <Radar className="w-5 h-5 animate-pulse" />
-            <span>
+            <Radar className="h-4 w-4 shrink-0 animate-pulse" />
+            <span className="truncate">
               Scan {nearbyTarget.kind === 'station' ? 'Station' : 'Site'}
             </span>
           </button>
         ) : (
           <div
             title="Walk to a Darjeeling site or DHR station to unlock Scan"
-            className="hud-glass flex items-center gap-1.5 whitespace-nowrap rounded-2xl px-3 py-2 text-[11px] text-slate-400 opacity-75"
+            className="hud-glass flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-2xl px-2.5 text-[11px] text-slate-400 opacity-75"
           >
-            <Radar className="w-5 h-5" />
-            <span>Scan (GPS at Site/Station)</span>
+            <Radar className="h-4 w-4 shrink-0" />
+            <span>Scan</span>
           </div>
         )}
-      </div>
 
-      {/* Bottom-Right: Step Forward (+2m) */}
-      <button
-        type="button"
-        onClick={() => motionRef.current.stepForward(2)}
-        title="Walk 2 meters forward (or use WASD / Arrow keys)"
-        className="absolute bottom-32 right-4 sm:bottom-5 sm:right-5 z-30 hud-glass px-3 py-2 rounded-2xl flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:bg-slate-800/80 active:scale-95 transition shadow-xl"
-      >
-        <Footprints className="w-5 h-5" />
-        <span>Step Forward (+2m)</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => motionRef.current.stepForward(2)}
+          title="Walk 2 meters forward (or use WASD / Arrow keys)"
+          className="hud-glass flex min-h-10 min-w-0 items-center gap-1 rounded-2xl px-2 text-[10px] font-semibold text-amber-300 shadow-xl transition hover:bg-slate-800/80 active:scale-95"
+        >
+          <Footprints className="h-4 w-4 shrink-0" />
+          <span className="truncate">Step Forward (+2m)</span>
+        </button>
+      </div>
 
       <canvas
         ref={trailCanvasRef}

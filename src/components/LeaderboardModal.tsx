@@ -97,11 +97,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md">
+    <div className="absolute inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/70 p-4 backdrop-blur-md">
       <div
         ref={panelRef}
         style={dragStyle}
-        className="flex max-h-[90vh] w-full max-w-md flex-col rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl"
+        className="flex max-h-[calc(100%_-_1rem)] w-full max-w-md flex-col overflow-y-auto rounded-3xl border border-white/15 bg-slate-950/90 p-5 text-white shadow-2xl backdrop-blur-xl"
       >
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">

@@ -267,8 +267,8 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
-      <div className="flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-[#FAF7F2] text-slate-800 shadow-2xl sm:rounded-3xl">
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
+      <div className="flex max-h-[calc(100%_-_1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-[#FAF7F2] text-slate-800 shadow-2xl sm:rounded-3xl">
         <header className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <Coffee className="h-5 w-5 shrink-0 text-emerald-800" />
@@ -296,16 +296,16 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
         </header>
 
         <div className="overflow-y-auto p-4 sm:p-6">
-          <section className="grid gap-4 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-emerald-50 to-amber-50 p-4 shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5">
-            <div className="flex items-center gap-3">
+          <section className="grid min-w-0 grid-cols-1 gap-4 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-emerald-50 to-amber-50 p-4 shadow-sm">
+            <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100">
                 <WeatherIcon className="h-6 w-6" />
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-800">
+                <p className="break-words text-[10px] font-bold uppercase leading-tight tracking-[0.16em] text-emerald-800">
                   Weather right now
                 </p>
-                <p className="mt-0.5 text-sm font-bold text-slate-800">
+                <p className="mt-0.5 break-words text-sm font-bold text-slate-800">
                   {MOOD_DETAILS[mood].label}
                   {liveTemp !== null ? ` · ${liveTemp.toFixed(1)}°C` : ''}
                 </p>
@@ -314,9 +314,9 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex flex-col gap-3 border-t border-emerald-100 pt-3 sm:min-w-[280px] sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+            <div className="flex min-w-0 flex-col gap-3 border-t border-emerald-100 pt-3">
               <div>
-                <p className="text-sm font-bold text-slate-800">
+                <p className="break-words text-sm font-bold text-slate-800">
                   Hey {username}, today&apos;s perfect tea is...
                 </p>
                 {revealed && recommendedTeaImage && (
@@ -349,14 +349,14 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
               </button>
             </div>
             {weatherError && (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 sm:col-span-2">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 {weatherError} You can still browse the tea guide or choose a
                 weather mood below.
               </p>
             )}
           </section>
 
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-2">
             {(
               [
                 ['sunny', <Sun className="h-4 w-4" />, 'Sunny'],
@@ -382,7 +382,7 @@ export const TeaMoodModal: React.FC<TeaMoodModalProps> = ({
             ))}
           </div>
 
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="mt-5 grid grid-cols-1 gap-3">
             {TEA_CARDS.map((tea) => {
               const isSelected = selectedTeaId === tea.id;
               const isRecommended = revealed && recommendedTea.id === tea.id;

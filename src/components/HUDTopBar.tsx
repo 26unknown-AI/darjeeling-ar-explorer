@@ -24,7 +24,7 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
       <button
         type="button"
         onClick={onOpenAccountHub}
-        className="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 py-1 pl-1.5 pr-2.5 text-white shadow-lg backdrop-blur-xl transition hover:bg-slate-900/90 sm:gap-2 sm:pl-2 sm:pr-3"
+        className="pointer-events-auto flex h-10 min-w-0 items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/75 pl-1.5 pr-2.5 text-white shadow-lg backdrop-blur-xl transition hover:bg-slate-900/90 sm:gap-2 sm:pl-2 sm:pr-3"
       >
         <div
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-slate-950 sm:h-8 sm:w-8 sm:text-xs"
@@ -55,7 +55,7 @@ export const HUDTopBar: React.FC<HUDTopBarProps> = ({
           onClick={onOpenSettings}
           aria-label="Open Settings"
           title="Settings"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-slate-950/75 text-slate-100 shadow-lg backdrop-blur-xl transition hover:bg-slate-900/90 sm:h-10 sm:w-10"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-slate-950/75 text-slate-100 shadow-lg backdrop-blur-xl transition hover:bg-slate-900/90"
         >
           <Settings className="h-5 w-5" />
         </button>

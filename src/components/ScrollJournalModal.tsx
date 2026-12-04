@@ -222,8 +222,8 @@ export const ScrollJournalModal: React.FC<ScrollJournalModalProps> = ({
       : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
-      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-[#FAF7F2] text-slate-800 shadow-2xl sm:rounded-3xl">
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 backdrop-blur-sm sm:p-4">
+      <div className="flex max-h-[calc(100%_-_1rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-stone-200 bg-[#FAF7F2] text-slate-800 shadow-2xl sm:rounded-3xl">
         <header className="flex items-center justify-between gap-3 border-b border-stone-200 px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             {selectedSite && (
