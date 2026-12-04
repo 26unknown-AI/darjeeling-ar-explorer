@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
+  ArrowLeftRight,
   AlertTriangle,
   CameraOff,
   Footprints,
+  Map as MapIcon,
   Radar,
   X,
 } from 'lucide-react';
 import { DARJEELING_SITES, DHR_STATIONS } from '../data/darjeelingSites';
+import { DarkMapView } from './DarkMapView';
 import { MotionController } from '../engine/motionController';
 import { SceneAnalyzer } from '../engine/sceneAnalyzer';
 import { RAW_ASSET_PATHS } from '../engine/assetTo3D';
@@ -49,13 +52,11 @@ interface ProjectedSprite {
   sizePx: number;
   distanceM: number;
   zone: SceneZone;
-  locked: boolean;
 }
 
 interface ColumnMotion {
   columnIndex: 0 | 1 | 2;
   homeColumnIndex: 0 | 1 | 2;
-  locked: boolean;
 }
 
 interface TrailPoint {
@@ -119,7 +120,6 @@ const KIND_STYLES: Record<
   },
 };
 
-const PICKUP_RADIUS_METERS = 1.4;
 const WALK_SPEED_MPS = 3.2;
 const SPAWN_COOLDOWN_MS = 9000;
 const MEANINGFUL_MOVE_METERS = 1.8;
@@ -257,6 +257,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     y: 0,
   });
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [mainView, setMainView] = useState<'camera' | 'map'>('camera');
   const [dismissedCameraError, setDismissedCameraError] = useState<
     string | null
   >(null);
@@ -325,7 +326,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
       columnMotionRef.current.set(item.id, {
         columnIndex,
         homeColumnIndex: columnIndex,
-        locked: false,
       });
     });
   }, [collectibles]);
@@ -447,7 +447,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     onCollectRef.current(item);
   };
 
-  // Column animation, player proximity lock, and path-intersection checks.
+  // Keep the camera-relative collectible projection synchronized with movement.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -604,8 +604,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         h - bottomSafeArea - sizePx / 2
       );
       const nextSprites: ProjectedSprite[] = [];
-      const reachedCollectibles: Array<{ id: string; x: number; y: number }> =
-        [];
 
       worldPosRef.current.forEach((pos, id) => {
         if (claimedIdsRef.current.has(id)) return;
@@ -618,26 +616,7 @@ export const ARViewport: React.FC<ARViewportProps> = ({
 
         const offsetX = pos.x - currentX;
         const offsetZ = pos.z - currentZ;
-        const pathProgress =
-          movementLengthSq > 0
-            ? THREE.MathUtils.clamp(
-                  ((pos.x - previousX) * movementX +
-                    (pos.z - previousZ) * movementZ) /
-                  movementLengthSq,
-                0,
-                1
-              )
-            : 1;
-        const nearestX = previousX + movementX * pathProgress;
-        const nearestZ = previousZ + movementZ * pathProgress;
-        const pathDistance = Math.hypot(pos.x - nearestX, pos.z - nearestZ);
         const distanceM = Math.hypot(pos.x - currentX, pos.z - currentZ);
-
-        const enteredPickupRange =
-          !lane.locked && pathDistance <= PICKUP_RADIUS_METERS;
-        if (enteredPickupRange) {
-          lane.locked = true;
-        }
 
         const relativeBearing = normalizeAngle(
           Math.atan2(offsetX, -offsetZ) + projectedYaw
@@ -656,10 +635,6 @@ export const ARViewport: React.FC<ARViewportProps> = ({
         const screenY =
           topPadding + (1 - depth) * (lowestCenterY - topPadding);
 
-        if (enteredPickupRange) {
-          reachedCollectibles.push({ id, x: screenX, y: screenY });
-          return;
-        }
         if (Math.abs(relativeBearing) > horizontalFov) return;
 
         nextSprites.push({
@@ -671,13 +646,11 @@ export const ARViewport: React.FC<ARViewportProps> = ({
           sizePx,
           distanceM,
           zone: item.zone,
-          locked: lane.locked,
         });
       });
 
       previousX = currentX;
       previousZ = currentZ;
-      reachedCollectibles.forEach(({ id, x, y }) => redeemItem(id, x, y));
       setSprites(nextSprites);
     };
 
@@ -881,177 +854,237 @@ export const ARViewport: React.FC<ARViewportProps> = ({
     };
   }, []);
 
+  const cameraIsMain = mainView === 'camera';
+  const mapIsMain = mainView === 'map';
+  const cameraPaneLayout = cameraIsMain
+    ? 'inset-0 z-0 h-full w-full rounded-none'
+    : 'right-3 top-14 z-20 h-40 w-28 rounded-2xl border border-white/30 shadow-2xl';
+  const mapPaneLayout = mapIsMain
+    ? 'inset-0 z-0 h-full w-full rounded-none'
+    : 'right-3 top-14 z-20 h-40 w-28 rounded-2xl border border-white/30 shadow-2xl';
+
   return (
-    <div className="relative w-full h-full overflow-hidden bg-gradient-to-b from-slate-900 via-teal-950 to-slate-950">
-      {/* Live Camera Feed */}
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        autoPlay
-        className={`absolute inset-0 w-full h-full object-cover ${
-          cameraError || !showCameraFeed ? 'hidden' : 'block'
-        }`}
-      />
-
-      {/* Simulated Himalayan Backdrop when camera is unavailable */}
-      {(cameraError || !showCameraFeed) && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-b from-slate-900 via-[#143b4a] to-[#07151e]"
-        >
-          <div className="absolute inset-x-0 bottom-0 h-3/4 opacity-70">
-            <svg
-              viewBox="0 0 1440 600"
-              preserveAspectRatio="xMidYMax slice"
-              className="h-full w-full"
-            >
-              <path
-                d="M0 390 170 220 310 330 520 110 710 340 930 150 1120 310 1300 120 1440 270V600H0Z"
-                fill="#173744"
-              />
-              <path
-                d="m0 470 210-180 170 140 210-150 205 160 190-180 210 170 145-120 100 90v200H0Z"
-                fill="#0b2632"
-              />
-              <path
-                d="m0 520 230-110 160 55 190-115 200 130 210-105 180 80 165-100 105 55v190H0Z"
-                fill="#081820"
-              />
-            </svg>
-          </div>
-          <div className="absolute left-1/2 top-1/3 h-56 w-56 -translate-x-1/2 rounded-full bg-amber-200/10 blur-3xl" />
-        </div>
-      )}
-
-      {/* Drag-to-Look Layer */}
+    <div className="relative h-full w-full overflow-hidden bg-slate-950">
       <div
-        ref={containerRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        onPointerLeave={handlePointerUp}
-        className="absolute inset-0 h-full w-full touch-none cursor-grab active:cursor-grabbing"
+        role="region"
+        aria-label="Camera Scan"
+        className={`absolute overflow-hidden bg-gradient-to-b from-slate-900 via-teal-950 to-slate-950 transition-all duration-500 ease-in-out ${cameraPaneLayout}`}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] grid grid-cols-3"
-        >
-          {[0, 1, 2].map((columnIndex) => (
-            <div
-              key={columnIndex}
-              className={`relative border-white/10 ${
-                columnIndex < 2 ? 'border-r' : ''
-              }`}
-            >
-              <span className="absolute left-1/2 top-24 flex -translate-x-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/25 px-2 py-1 text-[8px] font-semibold tracking-[0.16em] text-white/45">
-                COLUMN {columnIndex}
-              </span>
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          autoPlay
+          className={`absolute inset-0 h-full w-full object-cover ${
+            cameraError || !showCameraFeed ? 'hidden' : 'block'
+          }`}
+        />
+
+        {(cameraError || !showCameraFeed) && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-b from-slate-900 via-[#143b4a] to-[#07151e]"
+          >
+            <div className="absolute inset-x-0 bottom-0 h-3/4 opacity-70">
+              <svg
+                viewBox="0 0 1440 600"
+                preserveAspectRatio="xMidYMax slice"
+                className="h-full w-full"
+              >
+                <path
+                  d="M0 390 170 220 310 330 520 110 710 340 930 150 1120 310 1300 120 1440 270V600H0Z"
+                  fill="#173744"
+                />
+                <path
+                  d="m0 470 210-180 170 140 210-150 205 160 190-180 210 170 145-120 100 90v200H0Z"
+                  fill="#0b2632"
+                />
+                <path
+                  d="m0 520 230-110 160 55 190-115 200 130 210-105 180 80 165-100 105 55v190H0Z"
+                  fill="#081820"
+                />
+              </svg>
             </div>
-          ))}
+            <div className="absolute left-1/2 top-1/3 h-56 w-56 -translate-x-1/2 rounded-full bg-amber-200/10 blur-3xl" />
+          </div>
+        )}
+
+        <div
+          ref={containerRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={handlePointerUp}
+          className={`absolute inset-0 h-full w-full ${
+            cameraIsMain
+              ? 'touch-none cursor-grab active:cursor-grabbing'
+              : 'pointer-events-none'
+          }`}
+        >
+          {cameraIsMain && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[1] grid grid-cols-3"
+            >
+              {[0, 1, 2].map((columnIndex) => (
+                <div
+                  key={columnIndex}
+                  className={`relative border-white/10 ${
+                    columnIndex < 2 ? 'border-r' : ''
+                  }`}
+                >
+                  <span className="absolute left-1/2 top-24 flex -translate-x-1/2 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/25 px-2 py-1 text-[8px] font-semibold tracking-[0.16em] text-white/45">
+                    COLUMN {columnIndex}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {cameraIsMain &&
+            sprites.map((sp) => {
+              const style = KIND_STYLES[sp.kind];
+              return (
+                <button
+                  type="button"
+                  key={sp.id}
+                  data-collectible
+                  aria-label={`${style.label} in column ${sp.columnIndex}, tap to collect`}
+                  title="Tap to collect"
+                  onClick={() => redeemItem(sp.id, sp.screenX, sp.screenY)}
+                  style={{
+                    left: sp.screenX,
+                    top: sp.screenY,
+                    width: sp.sizePx,
+                    height: sp.sizePx,
+                    transform: 'translate(-50%, -50%)',
+                  }}
+                  className={`absolute z-10 flex cursor-pointer flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/55 p-2 text-white shadow-xl ring-2 ring-white/10 backdrop-blur-md transition hover:scale-110 ${style.glow} ${style.ring}`}
+                >
+                  {failedAssetKinds[sp.kind] ? (
+                    <span className="pointer-events-none px-1 text-center text-xs font-bold text-white">
+                      {style.label}
+                    </span>
+                  ) : (
+                    <img
+                      src={RAW_ASSET_PATHS[sp.kind]}
+                      alt={style.label}
+                      onError={() => handleAssetError(sp.kind)}
+                      className={`pointer-events-none h-full w-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
+                        sp.kind === 'puzzle' ? 'mix-blend-multiply' : ''
+                      }`}
+                    />
+                  )}
+                  <span className="pointer-events-none absolute -bottom-4 whitespace-nowrap rounded-full border border-white/15 bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-md">
+                    {style.label} ·{' '}
+                    {sp.zone === 'stair'
+                      ? 'Stair'
+                      : sp.zone === 'table'
+                      ? 'Table'
+                      : 'Road'}{' '}
+                    · {sp.distanceM.toFixed(1)}m · TAP
+                  </span>
+                </button>
+              );
+            })}
+
+          {cameraIsMain &&
+            bursts.map((burst) => (
+              <div
+                key={burst.id}
+                style={{
+                  left: burst.x,
+                  top: burst.y,
+                  transform: 'translate(-50%, -50%)',
+                }}
+                className="pointer-events-none absolute z-20"
+              >
+                <div
+                  style={{
+                    borderColor: burst.color,
+                    boxShadow: `0 0 30px ${burst.color}`,
+                  }}
+                  className="collectible-pop h-24 w-24 rounded-full border-4"
+                />
+                <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/80 bg-slate-950/90 px-3 py-1.5 text-xs font-extrabold text-white shadow-xl animate-bounce">
+                  {burst.reward}
+                </span>
+              </div>
+            ))}
         </div>
 
-        {/* World-anchored collectibles project through the current camera view. */}
-        {sprites.map((sp) => {
-          const style = KIND_STYLES[sp.kind];
-          return (
-            <button
-              type="button"
-              key={sp.id}
-              data-collectible
-              disabled={!sp.locked}
-              aria-label={`${style.label} in column ${sp.columnIndex}${sp.locked ? ', within pickup range' : ', approach to collect'}`}
-              title={sp.locked ? 'Within pickup range' : 'Move closer to collect'}
-              onClick={() => {
-                if (sp.locked) redeemItem(sp.id, sp.screenX, sp.screenY);
-              }}
-              style={{
-                left: sp.screenX,
-                top: sp.screenY,
-                width: sp.sizePx,
-                height: sp.sizePx,
-                transform: 'translate(-50%, -50%)',
-              }}
-              className={`absolute z-10 flex flex-col items-center justify-center rounded-full border border-white/25 bg-slate-950/55 p-2 text-white shadow-xl ring-1 ring-white/10 backdrop-blur-md transition ${
-                sp.locked
-                  ? `cursor-pointer scale-105 ring-2 ${style.glow}`
-                  : 'cursor-default opacity-90'
-              } ${style.ring}`}
-            >
-              {failedAssetKinds[sp.kind] ? (
-                <span className="pointer-events-none px-1 text-center text-xs font-bold text-white">
-                  {style.label}
-                </span>
-              ) : (
-                <img
-                  src={RAW_ASSET_PATHS[sp.kind]}
-                  alt={style.label}
-                  onError={() => handleAssetError(sp.kind)}
-                  className={`pointer-events-none h-full w-full object-contain drop-shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
-                    sp.kind === 'puzzle' ? 'mix-blend-multiply' : ''
-                  }`}
-                />
-              )}
-              <span
-                className="pointer-events-none absolute -bottom-4 rounded-full border border-white/15 bg-slate-950/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-md whitespace-nowrap"
-              >
-                {style.label} · {sp.zone === 'stair' ? 'Stair' : sp.zone === 'table' ? 'Table' : 'Road'} · {sp.locked ? 'NEAR' : `${sp.distanceM.toFixed(1)}m`}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Reward burst after a collectible enters pickup range. */}
-        {bursts.map((b) => (
-          <div
-            key={b.id}
-            style={{
-              left: b.x,
-              top: b.y,
-              transform: 'translate(-50%, -50%)',
-            }}
-            className="pointer-events-none absolute z-20"
+        {!cameraIsMain && (
+          <button
+            type="button"
+            onClick={() => setMainView('camera')}
+            aria-label="Swap Camera Scan to the main view"
+            title="Show Camera Scan"
+            className="absolute inset-0 z-20 flex items-end justify-between bg-gradient-to-t from-slate-950/80 via-transparent to-slate-950/40 p-2 text-left text-[9px] font-bold uppercase tracking-wider text-white"
           >
-            <div
-              style={{ borderColor: b.color, boxShadow: `0 0 30px ${b.color}` }}
-              className="collectible-pop h-24 w-24 rounded-full border-4"
-            />
-            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-white/80 bg-slate-950/90 px-3 py-1.5 text-xs font-extrabold text-white shadow-xl animate-bounce">
-              {b.reward}
+            <span>{cameraError || !showCameraFeed ? 'Scenic Scan' : 'Camera Scan'}</span>
+            <span className="rounded-full border border-white/20 bg-slate-950/70 p-1.5">
+              <ArrowLeftRight className="h-3.5 w-3.5" />
             </span>
-          </div>
-        ))}
+          </button>
+        )}
+      </div>
+
+      <div
+        role="region"
+        aria-label="Dark Map"
+        className={`absolute overflow-hidden bg-[#07111b] transition-all duration-500 ease-in-out ${mapPaneLayout}`}
+      >
+        <DarkMapView coordinates={gpsCoords} compact={!mapIsMain} />
+        {!mapIsMain && (
+          <button
+            type="button"
+            onClick={() => setMainView('map')}
+            aria-label="Swap Dark Map to the main view"
+            title="Show Dark Map"
+            className="absolute inset-0 z-20 flex items-end justify-between bg-gradient-to-t from-slate-950/85 via-transparent to-slate-950/35 p-2 text-left text-[9px] font-bold uppercase tracking-wider text-white"
+          >
+            <span className="flex items-center gap-1">
+              <MapIcon className="h-3 w-3" />
+              Dark Map
+            </span>
+            <span className="rounded-full border border-white/20 bg-slate-950/70 p-1.5">
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Obstruction Warning */}
-      {analysis?.isObstructed && (
-        <div className="absolute left-1/2 top-[10.5rem] z-40 flex w-[90%] max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2 text-xs text-amber-300 shadow-lg hud-glass">
+      {cameraIsMain && analysis?.isObstructed && (
+        <div className="absolute left-1/2 top-[14rem] z-40 flex w-[90%] max-w-sm -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2 text-xs text-amber-300 shadow-lg hud-glass">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{analysis.obstructionReason}</span>
         </div>
       )}
 
       {/* Camera Fallback Notice */}
-      {cameraError && dismissedCameraError !== cameraError && (
-        <div
-          title={cameraError}
-          className="absolute left-1/2 top-14 z-40 flex max-w-[calc(100%_-_1rem)] -translate-x-1/2 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] text-slate-200 hud-glass"
-        >
-          <CameraOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span className="max-w-[13rem] truncate">
-            Camera unavailable · using scenic fallback
-          </span>
-          <button
-            type="button"
-            aria-label="Dismiss camera status"
-            onClick={() => setDismissedCameraError(cameraError)}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"
+      {cameraIsMain &&
+        cameraError &&
+        dismissedCameraError !== cameraError && (
+          <div
+            title={cameraError}
+            className="absolute left-2 top-14 z-40 flex max-w-[calc(100%_-_9rem)] items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] text-slate-200 hud-glass"
           >
-            <X className="h-3 w-3" />
-          </button>
-        </div>
-      )}
+            <CameraOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="max-w-[13rem] truncate">
+              Camera unavailable · using scenic fallback
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss camera status"
+              onClick={() => setDismissedCameraError(cameraError)}
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-300 hover:bg-white/10"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
 
       {/* GPS scan and movement actions share a safe-area-aware bottom row. */}
       <div

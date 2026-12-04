@@ -9,8 +9,9 @@ const soundEffectsDirectory = resolve(
   'assets',
   'sfx'
 );
-const supportedAudioFile = /\.(aac|flac|m4a|mp3|ogg|wav|webm)$/i;
+const supportedAudioFile = /\.(aac|flac|m4a|mp3|mpeg|ogg|wav|webm)$/i;
 const supportedSoundEffectFile = /\.wav$/i;
+const bundledMusicInSoundEffects = /^game-bgm\.(mp3|mpeg)$/i;
 
 async function listAudioFiles(
   directory: string,
@@ -24,6 +25,20 @@ async function listAudioFiles(
     .sort((a, b) => a.localeCompare(b));
 }
 
+async function listMusicTracks(): Promise<string[]> {
+  const [userTracks, bundledTracks] = await Promise.all([
+    listAudioFiles(musicDirectory, '/assets/music', supportedAudioFile),
+    listAudioFiles(
+      soundEffectsDirectory,
+      '/assets/sfx',
+      bundledMusicInSoundEffects
+    ),
+  ]);
+  return [...new Set([...userTracks, ...bundledTracks])].sort((a, b) =>
+    a.localeCompare(b)
+  );
+}
+
 export function musicManifestPlugin(): Plugin {
   return {
     name: 'darjeeling-audio-manifests',
@@ -33,16 +48,15 @@ export function musicManifestPlugin(): Plugin {
         const manifestPath = request.url?.split('?')[0];
         const manifest =
           manifestPath === '/assets/music/manifest.json'
-            ? {
-                directory: musicDirectory,
-                publicPath: '/assets/music',
-                supportedFile: supportedAudioFile,
-              }
+            ? { listFiles: listMusicTracks }
             : manifestPath === '/assets/sfx/manifest.json'
             ? {
-                directory: soundEffectsDirectory,
-                publicPath: '/assets/sfx',
-                supportedFile: supportedSoundEffectFile,
+                listFiles: () =>
+                  listAudioFiles(
+                    soundEffectsDirectory,
+                    '/assets/sfx',
+                    supportedSoundEffectFile
+                  ),
               }
             : null;
         if (!manifest) {
@@ -50,11 +64,7 @@ export function musicManifestPlugin(): Plugin {
           return;
         }
 
-        void listAudioFiles(
-          manifest.directory,
-          manifest.publicPath,
-          manifest.supportedFile
-        )
+        void manifest.listFiles()
           .then((files) => {
             response.statusCode = 200;
             response.setHeader('Cache-Control', 'no-store');
@@ -65,11 +75,7 @@ export function musicManifestPlugin(): Plugin {
       });
     },
     async generateBundle() {
-      const tracks = await listAudioFiles(
-        musicDirectory,
-        '/assets/music',
-        supportedAudioFile
-      );
+      const tracks = await listMusicTracks();
       const soundEffects = await listAudioFiles(
         soundEffectsDirectory,
         '/assets/sfx',

@@ -452,13 +452,13 @@ export function App() {
                 1,
                 expGain,
                 coinsGain,
-                'Activated 45s Scroll & Cube Boost',
+                'Activated 45s Scroll Boost',
                 item.id
               ),
               ...p.playHistory.slice(0, 49),
             ],
           }));
-          showToast(`45s Scroll & Cube Boost! +${expGain} EXP`);
+          showToast(`45s Scroll Boost! +${expGain} EXP`);
           break;
         }
         case 'puzzle': {

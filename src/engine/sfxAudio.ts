@@ -8,12 +8,14 @@ const SOUND_FILE_STEMS: Record<SoundEffect, readonly string[]> = {
     'new-account',
     'signup',
     'register',
+    'game-notification',
   ],
   'tab-click': [
     'tab-click',
     'mission-tab-click',
     'missions-tab-click',
     'click-tab',
+    'sound-effect1',
   ],
 };
 

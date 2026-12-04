@@ -49,12 +49,15 @@ stage.
 - Local and optional Supabase authentication, v3 player/settings storage,
   account profile editing, logout, and account deletion UI.
 - Rear-camera preview with a drawn Darjeeling fallback when unavailable or
-  hidden; portrait three-column AR-style playfield; touch trail; pointer
-  drag-to-look; keyboard movement; `Step Forward (+2m)`.
+  hidden; dark location-aware map PiP with smooth view swapping; portrait
+  three-column Camera Scan playfield; touch trail; drag-look; keyboard movement;
+  `Step Forward (+2m)`.
 - Local x/y/z collectible anchors, balanced three-column spawning (up to four
   active and no more than two per assigned column), scene heuristics, optional
-  MediaPipe object detection, proximity/path checks, reward burst, chime, and
-  player progression.
+  MediaPipe object detection, tap-only claiming, reward burst, chime, and player
+  progression. Collectibles are not rendered on the map.
+- Mystery Cube/riddle boxes have a 6% spawn weight; Scroll Boost increases
+  Scroll weight without making cubes common.
 - GPS-based nearby checks for ten Darjeeling sites and three DHR stations.
 - Tea guidance using Open-Meteo current weather with manual mood selection and
   a Darjeeling coordinate fallback.
@@ -62,11 +65,13 @@ stage.
   drag-and-drop, swaps/returns, tap placement fallback, and completion rewards.
 - Scroll journal for eight sites, five pages per site (40 pages total), page
   unlocks using scroll collectibles or Coins/EXP, and optional speech output.
-- Local music manifest support and Music On/Off setting. The audio folder
-  currently contains only `.gitkeep`, so no track is available and the toggle
-  remains disabled until a supported audio file is added.
-- Sound Effects discovers WAV files under `public/assets/sfx/`. Account creation
-  and Missions tab sounds are event-specific; missing WAVs are a safe no-op.
+- Local music manifest support and Music On/Off setting. `game-bgm.mpeg` is
+  currently under `public/assets/sfx/` and is discovered as the default loop;
+  additional tracks can be added under `public/assets/music/`.
+- Sound Effects discovers WAV files under `public/assets/sfx/`.
+  `game-notification.wav` plays only after account creation, and
+  `sound-effect1.wav` only on Tea, Puzzle, or Scroll tab selection. Missing
+  event WAVs are a safe no-op.
 
 ### Important gap: specification vs. source
 
@@ -78,12 +83,11 @@ implemented:
    current checkout, and that MapLibre requirement is **not present in the
    current `SPEC.md`**. The current spec describes camera-relative world
    coordinates. No `maplibre-gl` or `pmtiles` dependency/source is present.
-   Do not implement from an older conversation summary alone; confirm the
-   intended direction if a task reintroduces the map requirement.
-2. The current pickup radius is **1.4 m**. The current spec leaves the numeric
-   radius unspecified and expects a path entering pickup range to claim the
-   collectible. The implementation auto-redeems on that path check; the near
-   badge is also clickable, but automatic pickup can happen before a tap.
+   The current map is a local schematic; MapLibre and third-party map tiles
+   remain out of scope.
+2. Collectibles are claimed only by tapping their Camera Scan badges. Distance
+   positions and labels the projected items but does not gate or trigger a
+   claim; there is no pickup radius or path auto-redemption.
 3. Scene/model data influences spawning, but movement/heading/pitch thresholds
    can satisfy the view-change checks without a separately confirmed stable
    changed scene. The current spec asks for meaningful movement **and** a
@@ -198,7 +202,7 @@ licensing, download size, CSP, and fallback behavior need explicit review.
 | `HANDOFF.md` | This current-state map and continuation guide. |
 | `package.json`, `package-lock.json` | Scripts and exact dependency graph. |
 | `vite.config.ts` | React, HTTPS dev server, and music-manifest plugins; host all interfaces, port 5173. |
-| `vite.music-manifest.ts` | Scans `public/assets/music/`; serves a no-store dev manifest and emits a production manifest. |
+| `vite.music-manifest.ts` | Scans `public/assets/music/` plus the supplied `game-bgm` in SFX; serves no-store dev manifests and emits production manifests. |
 | `tsconfig.json` | Strict TypeScript, ES2020/DOM, bundler module resolution, no emit. |
 | `tailwind.config.js`, `postcss.config.js` | Tailwind theme/content and PostCSS plugins. |
 | `index.html` | Browser viewport metadata, title, root element, Vite entry. |
@@ -227,7 +231,7 @@ licensing, download size, CSP, and fallback behavior need explicit review.
 
 | File | Responsibility |
 | --- | --- |
-| `ARViewport.tsx` | Camera/fallback stage, three-column rendering, movement/render loop, local anchor projection and path proximity checks, reward bursts, collection chime, GPS scanner proximity, pointer trail. |
+| `ARViewport.tsx` | Camera/map view swap, three-column Camera Scan rendering, movement/projection loop, tap-to-claim badges, reward bursts, collection chime, GPS scanner proximity, pointer trail. |
 | `AuthGateModal.tsx` | First-step signup/login form. |
 | `HUDTopBar.tsx` | Account button, active boost timer, Settings button. |
 | `HUDDock.tsx` | Left draggable/collapsible Missions panel with Tea/Puzzle/Scroll tabs; it is not a bottom dock. |
@@ -246,7 +250,7 @@ licensing, download size, CSP, and fallback behavior need explicit review.
 | Path | Current contents / use |
 | --- | --- |
 | `public/assets/raw/` | `coin.png`, `exp.png`, `mystery-box.png`, `puzzle.png`, `rush.png`, `scroll.png`; `assetTo3D.ts` maps coin/exp/boost/cube/puzzle/scroll to these root-relative URLs. |
-| `public/assets/music/` | `.gitkeep` only; no tracks currently. Supported file extensions: AAC, FLAC, M4A, MP3, OGG, WAV, WebM. |
+| `public/assets/music/` | `.gitkeep` only; user-added tracks are supported in AAC, FLAC, M4A, MP3, MPEG, OGG, WAV, and WebM formats. The default `game-bgm.mpeg` currently lives in SFX and is exposed as music. |
 | `src/assets/puzzles/` | `.gitkeep` plus `vintage1.jpeg`…`vintage9.jpeg`. |
 | `src/assets/tea/` | `.gitkeep` plus `img1.png`…`img4.png`. |
 | `src/assets/journal/` | `.gitkeep`; site subfolders `batasia-loop/`, `botanical-garden/`, `ghoom-monastery/`, `happy-valley/`, `mall/`, `padma-zoo/`, `tiger-hill/`, `toy-train/`; each has `.gitkeep` and `imgN.jpeg` files. |
@@ -286,15 +290,18 @@ licensing, download size, CSP, and fallback behavior need explicit review.
 - **Music:** Add properly licensed files to `public/assets/music/`. The Vite
   plugin produces `/assets/music/manifest.json`; Settings reads it and turns
   Music on only if the list is nonempty. The plugin supports `.aac`, `.flac`,
-  `.m4a`, `.mp3`, `.ogg`, `.wav`, `.webm`, ignores `.gitkeep`, and URL-encodes
-  filenames. Music is not fetched from a third-party music service.
+  `.m4a`, `.mp3`, `.mpeg`, `.ogg`, `.wav`, `.webm` case-insensitively, ignores
+  `.gitkeep`, and URL-encodes filenames. It also exposes `game-bgm.mp3` or
+  `game-bgm.mpeg` from `public/assets/sfx/` as a background track. Music is not
+  fetched from a third-party music service.
 - **Sound effects:** Put WAV files in `public/assets/sfx/`. The same Vite plugin
   emits `/assets/sfx/manifest.json`; matching account-creation and tab-click
-  names are loaded if present and omitted otherwise.
+  names are loaded if present and omitted otherwise. `game-notification.wav`
+  maps to account creation, and `sound-effect1.wav` maps to Missions tab clicks.
 
 Vite's `import.meta.glob` is evaluated at build time. Add mission art to the
 source asset directories and rebuild; use exact supported extensions. The
-music plugin scans the public directory at dev/build time.
+music plugin scans the public audio directories at dev/build time.
 
 ### Player state and progression
 
@@ -322,10 +329,9 @@ product decision.
 1. `SpatialSpawner` chooses a kind (`coin`, `exp`, `boost`, `puzzle`, `cube`,
    `scroll`), assigns one of three columns and a local anchor, and attaches
    optional site/puzzle metadata.
-2. `ARViewport` tracks each spawned anchor in a `THREE.Vector3`, projects it
-   relative to local player position/yaw, draws the badge, and checks distance
-   and path crossing. Current pickup radius is 1.4 m. Approaching can
-   auto-redeem; the badge is enabled in the near state.
+2. `ARViewport` tracks each spawned anchor in a `THREE.Vector3` and projects it
+   relative to local player position/yaw. Collectibles appear only on Camera
+   Scan and the badge is tap-to-claim at any projected distance.
 3. On redemption, the viewport triggers the burst and optional Web Audio chime,
    then calls `App.handleCollect`. App rejects already-redeemed IDs, records the
    ID, updates Coins/EXP/boost/puzzle/journal state, appends play history, and
@@ -348,21 +354,18 @@ The journal sub-list is eight destinations × five pages = 40 total pages.
 
 ### Prioritized follow-up
 
-1. **Clarify the map direction if it comes up.** The current `SPEC.md` calls
-   for camera-relative world positioning, not MapLibre. A previous conversation
-   referenced MapLibre/OpenFreeMap/PMTiles, but no such dependency or code is
-   present. Follow the current spec unless the user confirms that map
-   requirement; if confirmed, plan the transition from local `{x,y,z}` anchors
-   to geographic coordinates and update the dependency lockfile.
+1. **Map limitations.** The dark map is a location-aware schematic using the
+   site's and stations' coordinates, not a road-accurate or tiled map. No
+   MapLibre/OpenFreeMap/PMTiles dependency or map tile service is used.
 2. **Tighten spawn gating.** The spec requires meaningful movement plus a
    stable, changed view/scene. Current logic can pass both internal checks
    using the same movement/heading/pitch threshold. Make the two conditions
    independently meaningful and verify camera jitter does not cause repeated
    spawning.
-3. **Verify the claiming contract and radius.** Current code uses 1.4 m and
-   auto-claims on path crossing. The current spec does not set a numeric radius.
-   Confirm the intended value, test Step Forward and GPS movement, and ensure
-   each `redeemedCollectibleIds` entry is recorded exactly once.
+3. **Verify the tap-only claiming contract.** Test taps while Camera Scan is
+   main, ensure no collectibles render in either map view, and verify walking,
+   Step Forward, and GPS movement never claim without a tap. Each
+   `redeemedCollectibleIds` entry must be recorded exactly once.
 4. **Complete mission art conventions.** Add/normalize the six tea image
    slugs, provide page-one `<site-slug>-extra` journal art if required, and
    fill missing HMI/Peace Pagoda photocards if those sites should be in the

@@ -107,10 +107,15 @@ riddles, restore archival puzzles, and unlock journal pages.
 
 ## 4. AR movement, placement, and claiming
 
-- The AR view combines the live camera feed, a three-column collectible
-  playfield, and location/movement controls. Support device orientation and GPS
-  where available, plus desktop keyboard, drag-look, and simulated-location
-  controls for development and fallback use.
+- Camera Scan is the default full-screen view inside the portrait shell. Show a
+  dark, location-aware map as a compact picture-in-picture preview; tapping the
+  preview or its swap control smoothly exchanges which view is full-screen.
+  Keep the PiP clear of the HUD, side panels, and bottom controls.
+- The Camera Scan view combines the live camera feed, three-column collectible
+  playfield, and location/movement controls. The map may show location and
+  landmark markers, but never collectible items or collectible pins. Support
+  device orientation and GPS where available, plus desktop keyboard and
+  drag-look controls.
 - Divide the portrait playfield into **Column 0**, **Column 1**, and
   **Column 2**. Keep at most four active collectibles on screen, balanced
   across the columns with no more than two in any one column.
@@ -118,11 +123,12 @@ riddles, restore archival puzzles, and unlock journal pages.
   enough padding to keep its badge inside the column and above bottom controls.
 - Collectibles remain fixed at their world coordinates. Reproject them from the
   current player position and camera heading; never animate them independently
-  or despawn them for being missed. They remain available until reached and
-  redeemed.
-- Track player-to-anchor distance and claim an item once the player's path
-  enters pickup range. Trigger its reward burst and persist its collectible ID
-  in redeemed progress and play history.
+  or despawn them for being missed. They remain available until tapped in the
+  Camera Scan view.
+- Claim collectibles only on an explicit tap of their Camera Scan badge.
+  Walking, stepping, and entering any distance threshold must never auto-claim
+  an item. Trigger its reward burst and persist its collectible ID in redeemed
+  progress and play history.
 - Spawn no more than four active items, balanced across the columns, only after
   meaningful player movement and a stable, changed view or scene. Use gyroscope
   deadbands and stable scene/object signatures to ignore camera shake. Keep a
@@ -147,8 +153,9 @@ riddles, restore archival puzzles, and unlock journal pages.
   camera only; they must never translate collectibles or make them drift away.
 - Re-centering or changing coordinate origins must preserve the collectible's
   world anchor and its correct relationship to the player.
-- Detect meaningful movement between frames so a two-meter step cannot skip an
-  anchor; claim it once the player reaches pickup range.
+- Keep projection stable across movement so a two-meter step cannot make an
+  anchor drift. Movement changes visibility and spawn state only; it never
+  claims an item without a tap.
 - On claim, play the scale/pop burst, show the reward, and update the
   appropriate Coins, diamond EXP, or jigsaw-piece inventory.
 
@@ -178,6 +185,9 @@ materials and a subtle glow or shadow rather than an opaque white tile.
 
 - Reserve `public/assets/music/` for user-uploaded or otherwise properly
   licensed audio tracks.
+- Discover supported audio formats case-insensitively, including MP3 and MPEG.
+  The supplied `game-bgm` MP3/MPEG is the default loop even if it is placed in
+  `public/assets/sfx/`; additional tracks can be added to `public/assets/music/`.
 - Settings' Music On/Off control governs playback. Audio playback must respect
   browser gesture/autoplay restrictions and must not require a third-party
   download.
@@ -190,11 +200,12 @@ materials and a subtle glow or shadow rather than an opaque white tile.
   no-op and must not block gameplay.
 - `account-creation.wav` (also accept `account-created.wav`,
   `create-account.wav`, `new-account.wav`, `signup.wav`, or `register.wav`)
-  plays only after successful new-account creation, never on login.
+  and `game-notification.wav` play only after successful new-account creation,
+  never on login.
 - `tab-click.wav` (also accept `mission-tab-click.wav`,
-  `missions-tab-click.wav`, or `click-tab.wav`) plays only when Tea, Puzzle, or
-  Scroll is selected in Missions. Do not play these WAV effects for generic
-  buttons or taps elsewhere.
+  `missions-tab-click.wav`, `click-tab.wav`, or `sound-effect1.wav`) plays only
+  when Tea, Puzzle, or Scroll is selected in Missions. Do not play these WAV
+  effects for generic buttons or taps elsewhere.
 - The Settings **Sound Effects** toggle governs these WAV effects and the
   existing collectible chime.
 
@@ -256,8 +267,8 @@ and station coordinates and their individual proximity radii.
 
 - **UI:** React 18, TypeScript, Vite, and Tailwind CSS.
 - **AR and motion:** Rear-camera `getUserMedia`, GPS and device-orientation
-  inputs, keyboard/drag controls, fixed-world proximity checks, and
-  three-column portrait rendering.
+  inputs, keyboard/drag controls, camera-relative collectible projection and
+  tap claiming, and three-column portrait rendering.
 - **Scene analysis:** MediaPipe Tasks Vision EfficientDet-Lite0 object
   detection in video mode plus canvas-based luminance, obstruction, stair, and
   doorway heuristics. The game must continue if model weights or camera
@@ -265,7 +276,9 @@ and station coordinates and their individual proximity radii.
 - **Spatial spawning:** `src/engine/spatialSpawner.ts` caps active collectibles
   at four and distributes them across three columns. Spawn requests are paced
   by meaningful movement and camera/scene changes. World positions remain
-  fixed and are projected into the current portrait camera view.
+  fixed and are projected into the Camera Scan view. Mystery Cube/riddle boxes
+  use a 6% spawn weight (about 6–7% when puzzle rewards are exhausted); boosts
+  increase Scroll weight without making cubes common.
 - **Player data:** `PlayerState` in `src/types/game.ts`, persisted through the
   v3 account/player keys in `src/services/accountDb.ts`.
 - **Content:** `src/data/darjeelingSites.ts` is the source of truth for site,
@@ -286,6 +299,8 @@ and station coordinates and their individual proximity radii.
 - The portrait hub has a left navigation rail, a draggable/collapsible
   `Your Progress` panel on the right, Account top-left, and Coins, diamond EXP,
   and Settings top-right. No bottom button bar is present.
+- Camera Scan starts full-screen with a dark map PiP; tapping the PiP or swap
+  control smoothly exchanges their full-screen and mini-view positions.
 - Tea, Puzzle, and Scroll are available as sub-tabs under Missions.
 - Each AR puzzle collectible grants a unique missing piece for an incomplete
   vintage puzzle, and player data persists collected/unplaced pieces.
@@ -305,15 +320,18 @@ and station coordinates and their individual proximity radii.
 - The AR playfield shows Columns 0, 1, and 2, with no more than four active
   collectibles and no more than two assigned to any column. Each badge is
   centered with horizontal padding and stays clear of bottom controls.
-- Collectibles stay fixed in world coordinates, reproject as the player moves
-  or turns, and are claimed on entering pickup range with a visible burst and
-  persisted redeemed history.
+- Collectibles render only on Camera Scan, stay fixed in world coordinates, and
+  are claimed only by tapping their badges; walking into range never claims one.
+  Taps show a reward burst and persist redeemed history.
+- Mystery Cube/riddle boxes remain rare at roughly 6% of spawn weight, including
+  while a Scroll Boost is active.
 - New collectibles spawn gradually only after meaningful movement and stable
   view/scene changes; minor camera shake does not cause drift or spawning. The
   MediaPipe detector falls back to heuristics when its WASM/model is unavailable.
 - Pointer/touch input draws a fading trail across the AR stage without
   intercepting panel, modal, or collectible interaction.
 - Table, Road, and Stair remain the only placement labels. World positions are
-  used for proximity checks and camera-relative collectible projection.
+  used for distance labels and camera-relative collectible projection; GPS
+  proximity applies only to site/station scanning.
 - Missing camera, GPS, or optional music assets do not prevent the core game
   from loading and being played.

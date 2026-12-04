@@ -131,8 +131,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   : musicTracks === null
                   ? 'Looking for tracks…'
                   : musicTracks.length > 0
-                  ? `${musicTracks.length} local track${musicTracks.length === 1 ? '' : 's'} available`
-                  : 'Add MP3, OGG, WAV, M4A, AAC, FLAC, or WebM files to public/assets/music/'}
+                  ? `${musicTracks.length} local track${musicTracks.length === 1 ? '' : 's'} available. Add more in public/assets/music/.`
+                  : 'Add MP3, MPEG, OGG, WAV, M4A, AAC, FLAC, or WebM files to public/assets/music/'}
               </p>
             </div>
             <button

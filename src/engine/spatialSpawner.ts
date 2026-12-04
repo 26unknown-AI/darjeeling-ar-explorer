@@ -26,7 +26,7 @@ export class SpatialSpawner {
 
   /**
    * Generates a batch of organically placed collectibles relative to playerPos,
-   * adapting to detected stairs, doorways, and Boost (45s Scroll & Cube rate increase).
+   * adapting to detected stairs, doorways, and Boost (45s Scroll rate increase).
    */
   spawnBatch(
     existing: SpawnedCollectible[],
@@ -154,21 +154,42 @@ export class SpatialSpawner {
     collectedPuzzlePieces: number[],
     boostActive: boolean
   ): CollectibleKind {
-    const roll = Math.random();
-    if (boostActive) {
-      // Boost (45s) significantly increases Scroll & Mystery Cube spawn probability
-      if (roll < 0.34) return 'scroll';
-      if (roll < 0.66) return 'cube';
-      if (roll < 0.78 && collectedPuzzlePieces.length < 9) return 'puzzle';
-      if (roll < 0.9) return 'coin';
-      return 'exp';
+    const hasMissingPuzzlePieces = collectedPuzzlePieces.length < 9;
+    const weights: Record<CollectibleKind, number> = boostActive
+      ? {
+          coin: 20,
+          exp: 18,
+          boost: 10,
+          puzzle: hasMissingPuzzlePieces ? 12 : 0,
+          cube: 6,
+          scroll: 34,
+        }
+      : {
+          coin: 25,
+          exp: 20,
+          boost: 12,
+          puzzle: hasMissingPuzzlePieces ? 15 : 0,
+          cube: 6,
+          scroll: 22,
+        };
+    const totalWeight = Object.values(weights).reduce(
+      (total, weight) => total + weight,
+      0
+    );
+    let roll = Math.random() * totalWeight;
+
+    for (const kind of [
+      'coin',
+      'exp',
+      'boost',
+      'puzzle',
+      'cube',
+      'scroll',
+    ] as const) {
+      if (roll < weights[kind]) return kind;
+      roll -= weights[kind];
     }
 
-    if (roll < 0.24) return 'coin';
-    if (roll < 0.44) return 'exp';
-    if (roll < 0.56) return 'boost';
-    if (roll < 0.72 && collectedPuzzlePieces.length < 9) return 'puzzle';
-    if (roll < 0.86) return 'cube';
     return 'scroll';
   }
 
